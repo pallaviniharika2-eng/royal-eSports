@@ -21,6 +21,7 @@ import {
 } from '../lib/api';
 import { CommunityLinks, UserProfile, WhiteLabelBrandConfig } from '../types';
 import { BrutalCoinIcon } from './BrutalCoinIcon';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const POLICY_ITEMS = [
   {
@@ -459,6 +460,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span>Log Out</span>
               </button>
             </div>
+
+            <PWAInstallButton variant="full" />
 
             <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-500">
               <span>Signed in as {user.identifier}</span>

@@ -25,6 +25,8 @@ import { WalletView } from './components/WalletView';
 import { MobileBottomNav, MobileNavItem } from './components/MobileBottomNav';
 import { BrutalCoinIcon } from './components/BrutalCoinIcon';
 import { PlayerAvatar } from './components/PlayerAvatar';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   api,
   DEFAULT_BRAND_CONFIG,
@@ -625,8 +627,9 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Balance Quick Pill (players only) + Sleek Action Capsule */}
+          {/* Right: Balance Quick Pill (players only) + Install Button + Sleek Action Capsule */}
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="compact" />
             {!isConsoleUser && (
               <button
                 type="button"
@@ -1125,6 +1128,8 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Offline status indicator */}
+      <OfflineIndicator />
     </div>
   );
 }
