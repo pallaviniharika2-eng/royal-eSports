@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   Shield,
-  User,
   UserCheck,
+  Lock,
   ArrowRight,
   Eye,
   EyeOff,
@@ -29,6 +29,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const brand = resolveBrandConfig(mediaConfig?.branding);
   const currencyLabel = formatCurrencyFullName(brand);
   const emblemSrc = mediaConfig?.brandEmblemUrl?.trim() || ASSETS.emblem;
+  const [staffPortalOpen, setStaffPortalOpen] = useState(false);
   const [roleTab, setRoleTab] = useState<LoginRoleTab>('player');
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [identifier, setIdentifier] = useState('');
@@ -43,6 +44,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+
+  // Initial one-time Super Admin setup state (locked once any Super Admin exists)
+  const [hasSuperAdmin, setHasSuperAdmin] = useState<boolean | null>(null);
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
 
   // Forgot Password / Recovery state
   const [recoveryStep, setRecoveryStep] = useState<'request' | 'verify'>('request');
@@ -73,11 +78,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     const params = new URLSearchParams(window.location.search);
     const refParam = params.get('ref');
     if (refParam && refParam.trim()) {
+      setStaffPortalOpen(false);
       setRoleTab('player');
       setReferralCode(refParam.trim().toUpperCase().slice(0, 24));
       setMode('signup');
     }
   }, []);
+
+  useEffect(() => {
+    if (!staffPortalOpen || roleTab !== 'super_admin' || mode !== 'login') return;
+    let active = true;
+    api
+      .getSuperAdminStatus()
+      .then((res) => {
+        if (active) setHasSuperAdmin(res.hasSuperAdmin);
+      })
+      .catch(() => {
+        if (active) setHasSuperAdmin(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [staffPortalOpen, roleTab, mode]);
 
   useEffect(() => {
     if (mode !== 'forgot' || roleTab !== 'super_admin') return;
@@ -107,14 +129,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSetupKeyConfirm('');
   };
 
-  const handleSelectRoleTab = (nextRole: LoginRoleTab) => {
+  const handleSelectPortalRole = (nextRole: 'staff' | 'super_admin') => {
     setRoleTab(nextRole);
+    setMode('login');
     setError(null);
     setSuccessNotice(null);
+    setPassword('');
+    setSetupConfirmPassword('');
     resetRecoveryFields();
-    if (nextRole !== 'player' && mode === 'signup') {
-      setMode('login');
-    }
+  };
+
+  const openStaffPortal = (initialRole: 'staff' | 'super_admin' = 'staff') => {
+    setStaffPortalOpen(true);
+    handleSelectPortalRole(initialRole);
+  };
+
+  const returnToPlayerLogin = () => {
+    setStaffPortalOpen(false);
+    setRoleTab('player');
+    setMode('login');
+    setError(null);
+    setSuccessNotice(null);
+    setPassword('');
+    setSetupConfirmPassword('');
+    resetRecoveryFields();
   };
 
   const openForgotPassword = () => {
@@ -122,6 +160,35 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessNotice(null);
     resetRecoveryFields();
     setMode('forgot');
+  };
+
+  const handleInitialSuperAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessNotice(null);
+    if (password.length < 6) {
+      setError('Super Admin password must be at least 6 characters.');
+      return;
+    }
+    if (password !== setupConfirmPassword) {
+      setError('Password and confirmation password do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.setupInitialSuperAdmin({
+        fullName,
+        identifier,
+        password,
+        ign: ign.trim() || undefined,
+      });
+      setHasSuperAdmin(true);
+      onAuthenticated(res.token, res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Initial Super Admin setup failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -376,7 +443,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
       </div>
 
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-5 py-8 sm:px-10 lg:px-12">
+      <div className="relative lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-5 py-14 sm:px-10 lg:px-12">
+        {/* Discreet Corner Access Trigger for Staff & Super Admin */}
+        {!staffPortalOpen ? (
+          <button
+            type="button"
+            onClick={() => openStaffPortal('staff')}
+            aria-label="Staff and Super Admin Access"
+            title="Staff & Super Admin Access"
+            className="absolute top-4 right-4 z-20 min-h-[32px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-[11px] font-medium text-zinc-500 hover:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Lock className="h-3 w-3 shrink-0" />
+            <span>Staff / Admin</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={returnToPlayerLogin}
+            aria-label="Back to Player Sign In"
+            className="absolute top-4 right-4 z-20 min-h-[32px] px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/15 text-[11px] font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="h-3 w-3 shrink-0" />
+            <span>Player Login</span>
+          </button>
+        )}
+
         <div className="w-full max-w-md mx-auto space-y-5">
           <div className="flex lg:hidden items-center gap-3.5">
             {!logoFailed ? (
@@ -400,55 +491,59 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           </div>
 
-          {/* 3-Role Switcher */}
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Select Access Role
-            </p>
-            <div
-              role="tablist"
-              aria-label="Account role selection"
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#111113] border border-white/15"
-            >
-              {(
-                [
-                  { id: 'player', label: 'Player', icon: User },
-                  { id: 'staff', label: 'Staff', icon: UserCheck },
-                  { id: 'super_admin', label: 'Super Admin', icon: Shield },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = roleTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => handleSelectRoleTab(tab.id)}
-                    className={`min-h-[42px] px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? tab.id === 'super_admin'
-                          ? 'bg-amber-400 text-black font-bold'
-                          : tab.id === 'staff'
-                          ? 'bg-[#7C3AED] text-white'
-                          : 'bg-white text-black'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+          {staffPortalOpen && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Organizer &amp; Staff Portal
+              </p>
+              <div
+                role="tablist"
+                aria-label="Organizer role selection"
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#111113] border border-white/15"
+              >
+                {(
+                  [
+                    { id: 'staff', label: 'Staff', icon: UserCheck },
+                    { id: 'super_admin', label: 'Super Admin', icon: Shield },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = roleTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleSelectPortalRole(tab.id)}
+                      className={`min-h-[42px] px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? tab.id === 'super_admin'
+                            ? 'bg-amber-400 text-black font-bold'
+                            : 'bg-[#7C3AED] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="space-y-1.5">
             <h2 className="font-display text-3xl font-bold tracking-tight text-white">
-              {headingTitle}
+              {staffPortalOpen && roleTab === 'super_admin' && mode === 'login' && hasSuperAdmin === false
+                ? 'Initial Super Admin Setup'
+                : headingTitle}
             </h2>
-            <p className="text-sm text-zinc-400">{headingSubtitle}</p>
+            <p className="text-sm text-zinc-400">
+              {staffPortalOpen && roleTab === 'super_admin' && mode === 'login' && hasSuperAdmin === false
+                ? 'No Super Admin account exists yet. Create the organizer Super Admin account once (locks automatically after setup).'
+                : headingSubtitle}
+            </p>
           </div>
 
           {roleTab === 'player' && mode !== 'forgot' && (
@@ -839,6 +934,96 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
               )}
             </div>
+          ) : staffPortalOpen && roleTab === 'super_admin' && hasSuperAdmin === false ? (
+            <form onSubmit={handleInitialSuperAdminSetup} className="space-y-4">
+              <div className="rounded-xl border border-amber-400/35 bg-[#161209] p-3.5 text-xs text-amber-100 leading-relaxed">
+                One-time initialization: once created, this initial setup locks permanently and future organizer logins require your Super Admin credentials.
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Organizer Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Rohan Verma"
+                  className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Super Admin Email or Username
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="admin@brutalera.gg"
+                  className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Marshal / Organizer IGN (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={ign}
+                  onChange={(e) => setIgn(e.target.value)}
+                  placeholder="e.g. BE丨MARSHAL"
+                  className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Super Admin Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 pl-3.5 pr-11 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Confirm Super Admin Password
+                </label>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  placeholder="Re-enter Super Admin password"
+                  className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-black font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Shield className="h-4 w-4" />
+                <span>{loading ? 'Creating Super Admin...' : 'Claim & Initialize Super Admin'}</span>
+              </button>
+            </form>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {roleTab === 'player' && mode === 'signup' && (

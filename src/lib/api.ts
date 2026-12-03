@@ -1267,6 +1267,21 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getSuperAdminStatus: () =>
+    request<{ hasSuperAdmin: boolean }>('/api/auth/super-admin-status', null),
+
+  setupInitialSuperAdmin: (payload: {
+    fullName: string;
+    identifier: string;
+    password: string;
+    ign?: string;
+    uid?: string;
+  }) =>
+    request<{ token: string; user: UserProfile }>('/api/auth/super-admin-setup', null, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getRecoveryStatus: () =>
     request<{
       configured: boolean;

@@ -2493,7 +2493,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#18181B] hover:bg-white/10 border border-white/15 text-zinc-200 hover:text-white text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer active:scale-95"
             >
               <LogOut className="h-4 w-4" />
-              <span>Switch Role</span>
+              <span>Sign Out</span>
             </button>
           )}
           {canCreateEditMatch && (

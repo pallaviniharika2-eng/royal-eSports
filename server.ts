@@ -2967,7 +2967,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     return;
   }
 
-  let normalizedExpectedRole: 'user' | 'staff' | 'owner' | null = null;
+  let normalizedExpectedRole: 'user' | 'staff' | 'owner' = 'user';
   if (typeof expectedRole === 'string' && expectedRole.trim()) {
     const rawExpected = expectedRole.trim().toLowerCase();
     if (rawExpected === 'player' || rawExpected === 'user') {
@@ -2996,16 +2996,117 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     return;
   }
   const user = mapUserRow(row);
-  if (normalizedExpectedRole && user.role !== normalizedExpectedRole) {
+  if (user.role !== normalizedExpectedRole) {
     const actualLabel =
       user.role === 'owner' ? 'Super Admin' : user.role === 'staff' ? 'Staff' : 'Player';
     res.status(403).json({
-      error: `This account is a ${actualLabel} account. Switch to the ${actualLabel} tab to sign in.`,
+      error:
+        actualLabel === 'Player'
+          ? 'Player accounts cannot sign in to Staff or Super Admin portals.'
+          : `This account is a ${actualLabel} account. Use the ${actualLabel} portal to sign in.`,
     });
     return;
   }
   const token = createSessionForUser(user.id);
   res.json({ token, user });
+});
+
+app.get('/api/auth/super-admin-status', (_req: Request, res: Response) => {
+  const row = db
+    .prepare("SELECT COUNT(*) as count FROM users WHERE role IN ('owner', 'admin')")
+    .get() as { count: number };
+  res.json({ hasSuperAdmin: Number(row?.count ?? 0) > 0 });
+});
+
+app.post('/api/auth/super-admin-setup', (req: Request, res: Response) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkRecoveryRateLimit(clientIp)) {
+    res.status(429).json({ error: 'Too many setup attempts. Please try again later.' });
+    return;
+  }
+
+  const { fullName, identifier, password, ign, uid } = req.body ?? {};
+  if (typeof identifier !== 'string' || typeof password !== 'string' || typeof fullName !== 'string') {
+    res.status(400).json({ error: 'Full name, Super Admin identifier, and password are required.' });
+    return;
+  }
+
+  const cleanId = identifier.trim().toLowerCase();
+  const cleanName = fullName.trim();
+  const cleanIgn = typeof ign === 'string' && ign.trim().length >= 2 ? ign.trim() : 'BE丨MARSHAL';
+  const cleanUid = typeof uid === 'string' && /^\d{6,14}$/.test(uid.trim()) ? uid.trim() : '1000000001';
+
+  if (cleanId.length < 3 || cleanId.length > 80) {
+    res.status(400).json({ error: 'Enter a valid Super Admin email or username (3 to 80 characters).' });
+    return;
+  }
+  if (cleanName.length < 2) {
+    res.status(400).json({ error: 'Organizer full name must be at least 2 characters.' });
+    return;
+  }
+  if (password.length < 6 || password.length > 128) {
+    res.status(400).json({ error: 'Super Admin password must be 6 to 128 characters.' });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const referralCode = generateUniqueReferralCode(cleanIgn);
+
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const ownerCountRow = db
+      .prepare("SELECT COUNT(*) as count FROM users WHERE role IN ('owner', 'admin')")
+      .get() as { count: number };
+    if (Number(ownerCountRow?.count ?? 0) > 0) {
+      db.exec('ROLLBACK');
+      res.status(403).json({
+        error: 'Initial Super Admin is already configured. Sign in with your Super Admin credentials.',
+      });
+      return;
+    }
+
+    const dupRow = db.prepare('SELECT id FROM users WHERE identifier = ?').get(cleanId);
+    if (dupRow) {
+      db.exec('ROLLBACK');
+      res.status(409).json({ error: 'An account with this email or username already exists.' });
+      return;
+    }
+
+    const insert = db
+      .prepare(
+        `INSERT INTO users (identifier, full_name, ign, uid, password_hash, role, wallet_balance, referral_code, notify_reminders, sound_haptics, card_view, created_at)
+         VALUES (?, ?, ?, ?, ?, 'owner', 0, ?, 1, 1, 'detailed', ?)`
+      )
+      .run(
+        cleanId,
+        cleanName,
+        cleanIgn,
+        cleanUid,
+        hashPassword(password),
+        referralCode,
+        nowIso
+      );
+    const ownerId = Number(insert.lastInsertRowid);
+
+    db.prepare(
+      'INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(
+      ownerId,
+      cleanName,
+      'owner',
+      'Initial Super Admin Created',
+      `One-time Super Admin setup completed for ${cleanId}`,
+      nowIso
+    );
+    db.exec('COMMIT');
+
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(ownerId) as Record<string, unknown>;
+    const token = createSessionForUser(ownerId);
+    res.status(201).json({ token, user: mapUserRow(userRow) });
+  } catch (err) {
+    db.exec('ROLLBACK');
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Initial Super Admin setup failed.' });
+  }
 });
 
 app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Response) => {
