@@ -751,12 +751,6 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  demoLogin: (role: 'player' | 'user' | 'staff' | 'super_admin' | 'owner') =>
-    request<{ token: string; user: UserProfile }>('/api/auth/demo', null, {
-      method: 'POST',
-      body: JSON.stringify({ role }),
-    }),
-
   logout: (token: string) =>
     request<{ ok: boolean }>('/api/auth/logout', token, { method: 'POST' }),
 

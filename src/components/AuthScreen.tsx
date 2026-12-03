@@ -39,7 +39,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [referralCode, setReferralCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState<LoginRoleTab | null>(null);
   const [error, setError] = useState<string | null>(initialNotice ?? null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -272,22 +271,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setError(err instanceof Error ? err.message : 'Super Admin recovery failed.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async (role: LoginRoleTab) => {
-    setError(null);
-    setSuccessNotice(null);
-    setRoleTab(role);
-    if (role !== 'player') setMode('login');
-    setDemoLoading(role);
-    try {
-      const res = await api.demoLogin(role);
-      onAuthenticated(res.token, res.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo sign in failed.');
-    } finally {
-      setDemoLoading(null);
     }
   };
 
@@ -982,7 +965,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               <button
                 type="submit"
-                disabled={loading || demoLoading !== null}
+                disabled={loading}
                 className="w-full min-h-[48px] rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-60 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.99]"
               >
                 <span>{submitLabel}</span>
@@ -990,41 +973,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </button>
             </form>
           )}
-
-          <div className="pt-4 border-t border-white/15 space-y-3">
-            <p className="text-xs font-medium text-zinc-400">
-              Quick Role Switch / Demo Access
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={loading || demoLoading !== null}
-                onClick={() => handleDemoLogin('player')}
-                className="min-h-[44px] rounded-xl bg-[#111113] hover:bg-[#1C1C20] border border-white/20 px-3 py-2 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
-              >
-                <User className="h-3.5 w-3.5 text-zinc-300 shrink-0" />
-                <span>{demoLoading === 'player' ? 'Loading...' : 'Demo Player'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={loading || demoLoading !== null}
-                onClick={() => handleDemoLogin('staff')}
-                className="min-h-[44px] rounded-xl bg-[#111113] hover:bg-[#1C1C20] border border-violet-400/40 px-3 py-2 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
-              >
-                <UserCheck className="h-3.5 w-3.5 text-violet-300 shrink-0" />
-                <span>{demoLoading === 'staff' ? 'Loading...' : 'Demo Staff'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={loading || demoLoading !== null}
-                onClick={() => handleDemoLogin('super_admin')}
-                className="min-h-[44px] rounded-xl bg-[#111113] hover:bg-[#1C1C20] border border-amber-400/50 px-3 py-2 text-xs font-semibold text-amber-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
-              >
-                <Shield className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                <span>{demoLoading === 'super_admin' ? 'Loading...' : 'Demo Super Admin'}</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

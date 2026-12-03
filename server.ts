@@ -3008,32 +3008,6 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   res.json({ token, user });
 });
 
-app.post('/api/auth/demo', (req: Request, res: Response) => {
-  const { role } = req.body ?? {};
-  const rawRole = typeof role === 'string' ? role.trim().toLowerCase() : 'player';
-  const targetEmail =
-    rawRole === 'super_admin' || rawRole === 'owner' || rawRole === 'admin'
-      ? 'admin@brutalera.gg'
-      : rawRole === 'staff'
-      ? 'staff@brutalera.gg'
-      : 'viper@brutalera.gg';
-  const row = db.prepare('SELECT * FROM users WHERE identifier = ?').get(targetEmail) as
-    | Record<string, unknown>
-    | undefined;
-  if (!row) {
-    res.status(404).json({ error: 'Demo account unavailable.' });
-    return;
-  }
-  if (Boolean(row.is_suspended)) {
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(row.id));
-    res.status(403).json({ error: 'Account Suspended by Owner', code: 'ACCOUNT_SUSPENDED' });
-    return;
-  }
-  const user = mapUserRow(row);
-  const token = createSessionForUser(user.id);
-  res.json({ token, user });
-});
-
 app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   if (req.tokenHash) {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash);
