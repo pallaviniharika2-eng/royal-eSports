@@ -8,8 +8,8 @@ export interface WhiteLabelBrandConfig {
 }
 
 export const DEFAULT_BRAND_CONFIG: WhiteLabelBrandConfig = {
-  appName: 'Brutal Era',
-  appShortTag: 'BE',
+  appName: 'ROYAL ESPORTS',
+  appShortTag: 'RE',
   tagline: 'Dominate the Arena',
   currencyName: 'Brutal Coins',
   currencySymbol: 'BC',

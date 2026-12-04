@@ -1,4 +1,4 @@
-const CACHE_NAME = 'brutal-era-shell-v1';
+const CACHE_NAME = 'royal-esports-shell-v1';
 const PRECACHE_URLS = [
   '/',
   '/manifest.json',

@@ -2767,7 +2767,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     required
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Brutal Era Night Scrims #14"
+                    placeholder="e.g. ROYAL ESPORTS Night Scrims #14"
                     className="w-full min-h-[44px] rounded-xl bg-[#050505] border border-white/10 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-white"
                   />
                 </div>
@@ -3363,7 +3363,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   },
                 }));
               const accentPresets = [
-                { hex: '#7C3AED', label: 'Brutal Violet' },
+                { hex: '#7C3AED', label: 'Royal Violet' },
                 { hex: '#DC2626', label: 'Crimson' },
                 { hex: '#2563EB', label: 'Cobalt' },
                 { hex: '#059669', label: 'Emerald' },
@@ -3384,7 +3384,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         maxLength={40}
                         value={mediaDraft.branding?.appName ?? draftBrand.appName}
                         onChange={(e) => updateBrandField({ appName: e.target.value })}
-                        placeholder="Brutal Era"
+                        placeholder="ROYAL ESPORTS"
                         className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-violet-400"
                       />
                     </div>
@@ -3403,7 +3403,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             appShortTag: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
                           })
                         }
-                        placeholder="BE"
+                        placeholder="RE"
                         className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2 text-sm font-mono uppercase text-white focus:outline-none focus:border-violet-400"
                       />
                     </div>
@@ -3517,14 +3517,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
             })()}
 
             <div className="space-y-5">
-              <div className="rounded-xl bg-[#050505] border border-white/10 p-4">
-                <ImagePickerField
-                  label={`${brand.appName} Header Emblem / Logo`}
-                  value={mediaDraft.brandEmblemUrl}
-                  fallbackPreview={ASSETS.emblem}
-                  aspectClass="h-14 w-14"
-                  onChange={(url) => setMediaDraft((prev) => ({ ...prev, brandEmblemUrl: url }))}
-                />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-[#050505] border border-white/10 p-4">
+                  <ImagePickerField
+                    label={`${brand.appName} Header Emblem / Logo`}
+                    value={mediaDraft.brandEmblemUrl}
+                    fallbackPreview={ASSETS.emblem}
+                    aspectClass="h-14 w-14"
+                    onChange={(url) => setMediaDraft((prev) => ({ ...prev, brandEmblemUrl: url }))}
+                  />
+                </div>
+                <div className="rounded-xl bg-[#050505] border border-white/10 p-4">
+                  <ImagePickerField
+                    label={`${brand.appName} Client Header Banner`}
+                    value={mediaDraft.clientBannerUrl ?? ''}
+                    fallbackPreview={ASSETS.clientBanner}
+                    aspectClass="h-14 w-28"
+                    onChange={(url) => setMediaDraft((prev) => ({ ...prev, clientBannerUrl: url }))}
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -77,6 +77,7 @@ export type { WhiteLabelBrandConfig };
 
 export interface AppMediaConfig {
   brandEmblemUrl: string;
+  clientBannerUrl?: string;
   modeImages: Record<string, string>;
   customModes?: CustomGameMode[];
   branding?: WhiteLabelBrandConfig;

@@ -461,7 +461,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            <PWAInstallButton variant="full" />
+            <PWAInstallButton variant="full" appName={brand.appName} />
 
             <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-500">
               <span>Signed in as {user.identifier}</span>

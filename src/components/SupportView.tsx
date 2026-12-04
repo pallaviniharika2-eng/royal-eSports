@@ -28,6 +28,7 @@ interface SupportViewProps {
   links: CommunityLinks;
   tickets: SupportTicket[];
   soundHaptics: boolean;
+  appName?: string;
   userIgn?: string;
   userUid?: string;
   onBackToSettings?: () => void;
@@ -43,6 +44,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
   links,
   tickets,
   soundHaptics,
+  appName = 'ROYAL ESPORTS',
   userIgn,
   userUid,
   onBackToSettings,
@@ -149,7 +151,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
                 Share Your Problem Directly
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Message Brutal Era Marshals on Telegram, Instagram, or WhatsApp with your UID & screenshot.
+                Message {appName} Marshals on Telegram, Instagram, or WhatsApp with your UID & screenshot.
               </p>
             </div>
 
@@ -399,7 +401,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
               <p className="text-xs font-semibold text-white">Marshal Response</p>
               <p className="text-sm text-zinc-200 leading-relaxed">
                 {selectedTicket.adminReply ||
-                  'A Brutal Era Marshal is reviewing your case and will reply here shortly.'}
+                  `A ${appName} Marshal is reviewing your case and will reply here shortly.`}
               </p>
             </div>
 

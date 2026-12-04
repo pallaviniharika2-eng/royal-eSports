@@ -17,6 +17,7 @@ interface ReferralHubCardProps {
   data: ReferralHubData | null;
   loading?: boolean;
   soundHaptics: boolean;
+  appName?: string;
 }
 
 function getPendingLabel(rule: ReferralQualifyingRule): string {
@@ -49,6 +50,7 @@ export const ReferralHubCard: React.FC<ReferralHubCardProps> = ({
   data,
   loading = false,
   soundHaptics,
+  appName = 'ROYAL ESPORTS',
 }) => {
   const [copiedType, setCopiedType] = useState<'code' | 'link' | 'share' | null>(null);
 
@@ -73,12 +75,12 @@ export const ReferralHubCard: React.FC<ReferralHubCardProps> = ({
   const handleShare = async () => {
     if (!data?.referralCode || !inviteLink) return;
     triggerTactileFeedback(soundHaptics);
-    const shareText = `Join me on Brutal Era Free Fire Tournaments! Use my referral code ${data.referralCode}: ${inviteLink}`;
+    const shareText = `Join me on ${appName} Free Fire Tournaments! Use my referral code ${data.referralCode}: ${inviteLink}`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Brutal Era — Squad Invite',
-          text: `Use my referral code ${data.referralCode} on Brutal Era to compete for Brutal Coins (BC).`,
+          title: `${appName} — Squad Invite`,
+          text: `Use my referral code ${data.referralCode} on ${appName} to compete for Brutal Coins (BC).`,
           url: inviteLink,
         });
         return;

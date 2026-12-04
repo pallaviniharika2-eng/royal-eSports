@@ -39,7 +39,8 @@ import {
   WalletTransaction,
 } from '../types';
 
-import emblemImg from '../assets/images/brutal_era_emblem_1795705432727.jpg';
+import emblemImg from '../assets/images/royal_esports_emblem_1796384695042.jpg';
+import clientBannerImg from '../assets/images/royal_esports_banner_1796384667839.jpg';
 import heroBannerImg from '../assets/images/hero_arena_banner_1795705433593.jpg';
 import bermudaImg from '../assets/images/map_bermuda_thumb_1795705433593.jpg';
 import purgatoryImg from '../assets/images/map_purgatory_thumb_1795705434632.jpg';
@@ -59,9 +60,22 @@ export {
   formatCurrencyFullName,
 } from '../config/brand';
 export type { WhiteLabelBrandConfig } from '../config/brand';
+export {
+  FIREBASE_CONFIG,
+  FIRESTORE_COLLECTIONS,
+  isFirebaseConfigured,
+  getFirebaseReadinessState,
+} from '../config/firebase';
+export {
+  cloudPersistenceService,
+  normalizeAuthOrCloudError,
+  useFirebaseReadiness,
+} from '../services/firebaseService';
+import { normalizeAuthOrCloudError } from '../services/firebaseService';
 
 export const ASSETS = {
   emblem: emblemImg,
+  clientBanner: clientBannerImg,
   heroBanner: heroBannerImg,
   bermuda: bermudaImg,
   purgatory: purgatoryImg,
@@ -681,7 +695,7 @@ export function buildWhatsAppSupportUrl(baseUrl: string, ign?: string, uid?: str
       !parsed.searchParams.has('text') &&
       !parsed.pathname.includes('/channel/')
     ) {
-      const text = `Hi Brutal Era Support, I need help.${ign ? ` IGN: ${ign}` : ''}${uid ? ` (UID: ${uid})` : ''}`;
+      const text = `Hi ROYAL ESPORTS Support, I need help.${ign ? ` IGN: ${ign}` : ''}${uid ? ` (UID: ${uid})` : ''}`;
       parsed.searchParams.set('text', text);
       return parsed.toString();
     }
@@ -710,14 +724,32 @@ async function request<T>(path: string, token: string | null, options: RequestIn
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...options,
+      headers,
+    });
+  } catch (networkErr) {
+    throw new ApiError(
+      normalizeAuthOrCloudError(
+        networkErr,
+        'Unable to reach the server. Check your internet connection and try again.'
+      ),
+      0,
+      'NETWORK_ERROR'
+    );
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const message = typeof data.error === 'string' ? data.error : 'Request failed';
+    const rawMsg =
+      typeof data.error === 'string' && data.error.trim()
+        ? data.error
+        : res.status >= 500
+        ? 'Server error occurred. Please try again in a moment.'
+        : `Request could not be completed (${res.status}).`;
+    const message = normalizeAuthOrCloudError(rawMsg);
     const code = typeof data.code === 'string' ? data.code : undefined;
     if (res.status === 403 && code === 'ACCOUNT_SUSPENDED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('brutalera:suspended', { detail: { message } }));

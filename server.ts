@@ -413,8 +413,9 @@ function initDatabase() {
   ensureSetting.run('discord_url', 'https://discord.gg/brutalera');
   ensureSetting.run('support_email', 'support@brutalera.gg');
   ensureSetting.run('brand_emblem_url', '');
-  ensureSetting.run('brand_app_name', 'Brutal Era');
-  ensureSetting.run('brand_short_tag', 'BE');
+  ensureSetting.run('brand_banner_url', '');
+  ensureSetting.run('brand_app_name', 'ROYAL ESPORTS');
+  ensureSetting.run('brand_short_tag', 'RE');
   ensureSetting.run('brand_tagline', 'Dominate the Arena');
   ensureSetting.run('brand_currency_name', 'Brutal Coins');
   ensureSetting.run('brand_currency_symbol', 'BC');
@@ -430,6 +431,35 @@ function initDatabase() {
   ensureSetting.run('referral_referee_bonus_bc', '50');
   ensureSetting.run('referral_qualifying_rule', 'first_match');
   ensureSetting.run('platform_recovery_key_hash', '');
+  ensureSetting.run('super_admin_karan_initialized', '0');
+  ensureSetting.run('royal_esports_rebrand_v1', '0');
+
+  const rebrandRow = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'royal_esports_rebrand_v1'")
+    .get() as { value: string } | undefined;
+  if (rebrandRow?.value !== '1') {
+    db.exec(`
+      UPDATE app_settings
+        SET value = 'ROYAL ESPORTS'
+        WHERE key = 'brand_app_name' AND (TRIM(value) = '' OR LOWER(TRIM(value)) = 'brutal era');
+      UPDATE app_settings
+        SET value = 'RE'
+        WHERE key = 'brand_short_tag' AND (TRIM(value) = '' OR UPPER(TRIM(value)) = 'BE');
+      UPDATE promo_banners
+        SET subtitle = REPLACE(subtitle, 'Brutal Era', 'ROYAL ESPORTS')
+        WHERE subtitle LIKE '%Brutal Era%';
+      UPDATE faqs
+        SET answer = REPLACE(answer, 'Brutal Era', 'ROYAL ESPORTS')
+        WHERE answer LIKE '%Brutal Era%';
+      UPDATE tournaments
+        SET title = REPLACE(title, 'Brutal Era', 'ROYAL ESPORTS'),
+            rules = REPLACE(rules, 'Brutal Era', 'ROYAL ESPORTS')
+        WHERE title LIKE '%Brutal Era%' OR rules LIKE '%Brutal Era%';
+    `);
+    db.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('royal_esports_rebrand_v1', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+    ).run();
+  }
 
   if (rescuedSnapshot && (rescuedSnapshot.users?.length ?? 0) > 0) {
     restoreSnapshot(rescuedSnapshot);
@@ -444,6 +474,70 @@ function initDatabase() {
   const userCount = (db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number }).count;
   if (userCount === 0) {
     seedInitialData();
+  }
+
+  // One-time initialization / migration for configured Super Admin account
+  const envAdminEmail = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  const envAdminPass = (process.env.SUPER_ADMIN_PASSWORD || '').trim();
+  const karanInitRow = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'super_admin_karan_initialized'")
+    .get() as { value: string } | undefined;
+
+  if (envAdminEmail && envAdminPass) {
+    const existingEnvOwner = db
+      .prepare('SELECT id FROM users WHERE identifier = ?')
+      .get(envAdminEmail) as { id: number } | undefined;
+    if (existingEnvOwner) {
+      db.prepare("UPDATE users SET password_hash = ?, role = 'owner', is_suspended = 0 WHERE id = ?").run(
+        hashPassword(envAdminPass),
+        existingEnvOwner.id
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO users (identifier, full_name, ign, uid, password_hash, role, wallet_balance, notify_reminders, sound_haptics, card_view, created_at)
+         VALUES (?, ?, ?, ?, ?, 'owner', 5000, 1, 1, 'detailed', ?)`
+      ).run(
+        envAdminEmail,
+        'Super Admin',
+        'BE丨MARSHAL',
+        '1004829104',
+        hashPassword(envAdminPass),
+        new Date().toISOString()
+      );
+    }
+    db.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('super_admin_karan_initialized', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+    ).run();
+  } else if (karanInitRow?.value !== '1') {
+    const targetEmail = 'karan50762@gmail.com';
+    const targetPassHash = hashPassword('Karan9988');
+    const existingTarget = db
+      .prepare('SELECT id FROM users WHERE identifier = ?')
+      .get(targetEmail) as { id: number } | undefined;
+    const legacySeedOwner = db
+      .prepare('SELECT id FROM users WHERE identifier = ?')
+      .get('admin@brutalera.gg') as { id: number } | undefined;
+
+    if (existingTarget) {
+      db.prepare("UPDATE users SET password_hash = ?, role = 'owner', is_suspended = 0 WHERE id = ?").run(
+        targetPassHash,
+        existingTarget.id
+      );
+    } else if (legacySeedOwner) {
+      db.prepare(
+        "UPDATE users SET identifier = ?, full_name = 'Karan', ign = 'BE丨KARAN', password_hash = ?, role = 'owner', is_suspended = 0 WHERE id = ?"
+      ).run(targetEmail, targetPassHash, legacySeedOwner.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(legacySeedOwner.id);
+    } else {
+      db.prepare(
+        `INSERT INTO users (identifier, full_name, ign, uid, password_hash, role, wallet_balance, notify_reminders, sound_haptics, card_view, created_at)
+         VALUES (?, 'Karan', 'BE丨KARAN', '1004829104', ?, 'owner', 5000, 1, 1, 'detailed', ?)`
+      ).run(targetEmail, targetPassHash, new Date().toISOString());
+    }
+
+    db.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('super_admin_karan_initialized', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+    ).run();
   }
 
   // Idempotently ensure Demo Staff account exists on non-cleaned demo databases
@@ -1388,12 +1482,17 @@ function seedInitialData() {
   );
   const demoUserId = Number(demoUserRes.lastInsertRowid);
 
+  const seedOwnerEmail = (process.env.SUPER_ADMIN_EMAIL || 'karan50762@gmail.com')
+    .trim()
+    .toLowerCase();
+  const seedOwnerPass = (process.env.SUPER_ADMIN_PASSWORD || 'Karan9988').trim() || 'Karan9988';
+
   const demoAdminRes = insertUser.run(
-    'admin@brutalera.gg',
-    'Rohan Verma',
-    'BE丨MARSHAL',
+    seedOwnerEmail,
+    'Karan',
+    'BE丨KARAN',
     '1004829104',
-    hashPassword('BrutalAdmin#2026'),
+    hashPassword(seedOwnerPass),
     'owner',
     5000,
     iso(-8640)
@@ -2833,11 +2932,12 @@ function getAppMediaConfig() {
   const accentColor = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent.toUpperCase() : '#7C3AED';
   return {
     brandEmblemUrl: map.get('brand_emblem_url') ?? '',
+    clientBannerUrl: map.get('brand_banner_url') ?? '',
     modeImages,
     customModes,
     branding: {
-      appName: (map.get('brand_app_name') ?? '').trim() || 'Brutal Era',
-      appShortTag: ((map.get('brand_short_tag') ?? '').trim() || 'BE').toUpperCase().slice(0, 4),
+      appName: (map.get('brand_app_name') ?? '').trim() || 'ROYAL ESPORTS',
+      appShortTag: ((map.get('brand_short_tag') ?? '').trim() || 'RE').toUpperCase().slice(0, 4),
       tagline: (map.get('brand_tagline') ?? '').trim() || 'Dominate the Arena',
       currencyName: (map.get('brand_currency_name') ?? '').trim() || 'Brutal Coins',
       currencySymbol: ((map.get('brand_currency_symbol') ?? '').trim() || 'BC')
@@ -2850,6 +2950,10 @@ function getAppMediaConfig() {
 
 const app = express();
 app.use(express.json({ limit: '3mb' }));
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true, persistence: 'sqlite' });
+});
 
 // --- Auth Routes ---
 app.post('/api/auth/signup', (req: Request, res: Response) => {
@@ -2934,11 +3038,11 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
     const userId = Number(insert.lastInsertRowid);
     db.prepare(
       `INSERT INTO transactions (user_id, type, amount, description, status, created_at)
-       VALUES (?, 'Signup Bonus', 500, 'Brutal Era Welcome Bonus', 'Completed', ?)`
+       VALUES (?, 'Signup Bonus', 500, 'ROYAL ESPORTS Welcome Bonus', 'Completed', ?)`
     ).run(userId, nowIso);
     db.prepare(
       `INSERT INTO notifications (user_id, title, body, is_read, created_at)
-       VALUES (?, 'Welcome to Brutal Era', 'Your account is active with +500 BC (Brutal Coins) Welcome Bonus. Join an upcoming lobby to compete.', 0, ?)`
+       VALUES (?, 'Welcome to ROYAL ESPORTS', 'Your account is active with +500 BC (Brutal Coins) Welcome Bonus. Join an upcoming lobby to compete.', 0, ?)`
     ).run(userId, nowIso);
 
     if (referrer && refConfig.enabled) {
@@ -2983,11 +3087,15 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   const cleanId = identifier.trim().toLowerCase();
+  if (cleanId.length < 3) {
+    res.status(400).json({ error: 'Enter your registered email, mobile number, or username.' });
+    return;
+  }
   const row = db.prepare('SELECT * FROM users WHERE identifier = ?').get(cleanId) as
     | Record<string, unknown>
     | undefined;
   if (!row || !verifyPassword(password, String(row.password_hash))) {
-    res.status(401).json({ error: 'Invalid credentials. Check your login ID and password.' });
+    res.status(401).json({ error: 'Invalid email/username or password. Please check your credentials and try again.' });
     return;
   }
   if (Boolean(row.is_suspended)) {
@@ -3198,8 +3306,8 @@ async function sendPasswordResetEmail(
       body: JSON.stringify({
         from: fromEmail,
         to: [toEmail],
-        subject: 'Brutal Era — Password Reset Verification Code',
-        text: `Hi ${ign || 'Player'},\n\nYour Brutal Era password reset code is: ${otpCode}\nThis code expires in 10 minutes.\n\nIf you did not request a password reset, you can safely ignore this email.`,
+        subject: 'ROYAL ESPORTS — Password Reset Verification Code',
+        text: `Hi ${ign || 'Player'},\n\nYour ROYAL ESPORTS password reset code is: ${otpCode}\nThis code expires in 10 minutes.\n\nIf you did not request a password reset, you can safely ignore this email.`,
       }),
     });
     return response.ok;
@@ -5586,7 +5694,7 @@ app.delete(
 );
 
 app.put('/api/admin/media', requireOwner, (req: AuthenticatedRequest, res: Response) => {
-  const { brandEmblemUrl, modeImages, branding } = req.body ?? {};
+  const { brandEmblemUrl, clientBannerUrl, modeImages, branding } = req.body ?? {};
   const upsert = db.prepare(
     'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
@@ -5598,6 +5706,15 @@ app.put('/api/admin/media', requireOwner, (req: AuthenticatedRequest, res: Respo
       return;
     }
     upsert.run('brand_emblem_url', cleanEmblem);
+  }
+
+  if (clientBannerUrl !== undefined) {
+    const cleanBanner = sanitizeImageSrc(clientBannerUrl);
+    if (cleanBanner === null) {
+      res.status(400).json({ error: 'Invalid client header banner image.' });
+      return;
+    }
+    upsert.run('brand_banner_url', cleanBanner);
   }
 
   if (modeImages && typeof modeImages === 'object') {
@@ -8554,7 +8671,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Brutal Era server listening on http://localhost:${PORT}`);
+    console.log(`ROYAL ESPORTS server listening on http://localhost:${PORT}`);
   });
 }
 

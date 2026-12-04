@@ -166,6 +166,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+    const cleanName = fullName.trim();
+    const cleanIdentifier = identifier.trim();
+    if (cleanName.length < 2) {
+      setError('Organizer full name must be at least 2 characters.');
+      return;
+    }
+    if (cleanIdentifier.length < 3) {
+      setError('Enter a valid Super Admin email or username (at least 3 characters).');
+      return;
+    }
     if (password.length < 6) {
       setError('Super Admin password must be at least 6 characters.');
       return;
@@ -195,24 +205,55 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+
+    const cleanIdentifier = identifier.trim();
+    const cleanName = fullName.trim();
+    const cleanIgn = ign.trim();
+    const cleanUid = uid.trim();
+    const cleanReferral = referralCode.trim().toUpperCase();
+
+    if (roleTab === 'player' && mode === 'signup') {
+      if (cleanName.length < 2) {
+        setError('Please enter your Full Name (at least 2 characters).');
+        return;
+      }
+      if (cleanIgn.length < 2) {
+        setError('Please enter your Free Fire IGN (at least 2 characters).');
+        return;
+      }
+      if (!/^\d{6,14}$/.test(cleanUid)) {
+        setError('Free Fire UID must be 6 to 14 digits (numbers only).');
+        return;
+      }
+    }
+
+    if (cleanIdentifier.length < 3) {
+      setError('Please enter a valid email, mobile number, or username (min 3 characters).');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
     setLoading(true);
     try {
       if (roleTab === 'player' && mode === 'signup') {
         const res = await api.signup({
-          identifier,
+          identifier: cleanIdentifier,
           password,
-          fullName,
-          ign,
-          uid,
-          referralCode: referralCode.trim() || undefined,
+          fullName: cleanName,
+          ign: cleanIgn,
+          uid: cleanUid,
+          referralCode: cleanReferral || undefined,
         });
         onAuthenticated(res.token, res.user);
       } else {
-        const res = await api.login(identifier, password, roleTab);
+        const res = await api.login(cleanIdentifier, password, roleTab);
         onAuthenticated(res.token, res.user);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -222,6 +263,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+    const cleanIdentifier = identifier.trim();
+    if (cleanIdentifier.length < 3) {
+      setError('Enter your registered email, mobile number, or username.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.forgotPassword({
@@ -254,6 +300,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+    if (identifier.trim().length < 3) {
+      setError('Enter your registered account identifier.');
+      return;
+    }
+    if (!/^\d{6}$/.test(recoveryOtp.trim())) {
+      setError('Enter the 6-digit verification OTP.');
+      return;
+    }
     if (recoveryNewPassword.length < 6) {
       setError('New password must be at least 6 characters.');
       return;
@@ -315,6 +369,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setError(null);
     setSuccessNotice(null);
+    if (identifier.trim().length < 3) {
+      setError('Enter the Super Admin email or username.');
+      return;
+    }
+    if (!platformRecoveryKey.trim()) {
+      setError('Enter the Platform Recovery Master Key.');
+      return;
+    }
     if (recoveryNewPassword.length < 6) {
       setError('New Super Admin password must be at least 6 characters.');
       return;
@@ -387,7 +449,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {!heroImgFailed ? (
           <img
             src={ASSETS.heroBanner}
-            alt="Brutal Era tactical battle royale arena"
+            alt={`${brand.appName} tactical battle royale arena`}
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}
             className="absolute inset-0 h-full w-full object-cover opacity-55"
@@ -617,7 +679,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </button>
 
               {roleTab === 'player' && recoveryStep === 'request' && (
-                <form onSubmit={handleRequestRecovery} className="space-y-4">
+                <form onSubmit={handleRequestRecovery} noValidate className="space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                       Registered Email, Mobile, or Username
@@ -643,7 +705,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {roleTab === 'player' && recoveryStep === 'verify' && (
-                <form onSubmit={handleVerifyOtpReset} className="space-y-4">
+                <form onSubmit={handleVerifyOtpReset} noValidate className="space-y-4">
                   {recoveryDeliveryMode === 'local_preview' && recoveryPreviewOtp && (
                     <div className="rounded-xl border border-violet-400/45 bg-[#161024] p-3.5 space-y-1">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
@@ -758,7 +820,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {roleTab === 'staff' && (
-                <form onSubmit={handleRequestRecovery} className="space-y-4">
+                <form onSubmit={handleRequestRecovery} noValidate className="space-y-4">
                   <div className="rounded-xl border border-violet-400/35 bg-[#12101B] p-3.5 text-xs text-zinc-300 leading-relaxed">
                     For security, Staff passwords cannot be reset publicly. Submit your Staff email or username to send an immediate reset request to the Super Admin console.
                   </div>
@@ -791,6 +853,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   {platformRecoveryStatus && !platformRecoveryStatus.configured ? (
                     <form
                       onSubmit={handleSetupPlatformRecoveryKey}
+                      noValidate
                       className="rounded-xl border border-amber-400/40 bg-[#17120A] p-4 space-y-3"
                     >
                       <div className="space-y-1">
@@ -838,7 +901,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       </button>
                     </form>
                   ) : (
-                    <form onSubmit={handleSuperAdminRecoveryReset} className="space-y-3.5">
+                    <form onSubmit={handleSuperAdminRecoveryReset} noValidate className="space-y-3.5">
                       <div className="rounded-xl border border-amber-400/30 bg-[#141008] p-3 text-xs text-amber-100 leading-relaxed">
                         Platform / Owner Recovery: enter the locked Super Admin identifier and the Platform Recovery Key to reset organizer access.
                       </div>
@@ -852,7 +915,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           required
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
-                          placeholder="admin@brutalera.gg"
+                          placeholder="organizer@brutalera.gg"
+                          autoCapitalize="none"
+                          autoCorrect="off"
                           className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
                         />
                       </div>
@@ -935,7 +1000,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
             </div>
           ) : staffPortalOpen && roleTab === 'super_admin' && hasSuperAdmin === false ? (
-            <form onSubmit={handleInitialSuperAdminSetup} className="space-y-4">
+            <form onSubmit={handleInitialSuperAdminSetup} noValidate className="space-y-4">
               <div className="rounded-xl border border-amber-400/35 bg-[#161209] p-3.5 text-xs text-amber-100 leading-relaxed">
                 One-time initialization: once created, this initial setup locks permanently and future organizer logins require your Super Admin credentials.
               </div>
@@ -961,7 +1026,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="admin@brutalera.gg"
+                  placeholder="organizer@brutalera.gg"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
                 />
               </div>
@@ -1025,7 +1092,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </button>
             </form>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               {roleTab === 'player' && mode === 'signup' && (
                 <>
                   <div>
@@ -1101,9 +1168,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="username"
                   placeholder={
                     roleTab === 'super_admin'
-                      ? 'admin@brutalera.gg'
+                      ? 'organizer@brutalera.gg'
                       : roleTab === 'staff'
                       ? 'staff@brutalera.gg'
                       : 'viper@brutalera.gg or 9876543210'
@@ -1134,6 +1204,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                     placeholder="Minimum 6 characters"
                     className="w-full min-h-[44px] rounded-xl bg-[#111113] border border-white/15 pl-3.5 pr-11 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
                   />

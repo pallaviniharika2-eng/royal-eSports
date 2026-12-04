@@ -64,7 +64,7 @@ export const ReferralsView: React.FC<ReferralsViewProps> = ({
       </div>
 
       {/* Main Referral Hub Card */}
-      <ReferralHubCard data={data} loading={loading} soundHaptics={soundHaptics} />
+      <ReferralHubCard data={data} loading={loading} soundHaptics={soundHaptics} appName={brand.appName} />
 
       {/* Clean 3-Step Zero-Abuse Breakdown */}
       <section

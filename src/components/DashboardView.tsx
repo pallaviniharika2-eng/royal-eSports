@@ -409,10 +409,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ? tournaments.find((item) => item.id === selectedTournament.id) ?? selectedTournament
     : null;
 
+  const clientBannerSrc = mediaConfig?.clientBannerUrl?.trim() || ASSETS.clientBanner;
+  const brandEmblemSrc = mediaConfig?.brandEmblemUrl?.trim() || ASSETS.emblem;
+
   return (
     <div className="space-y-6">
       {selectedMode === null ? (
         <>
+          {/* 0. Client Header Banner Slot (Clean, non-overlapping, mobile-responsive) */}
+          <section
+            aria-label={`${brand.appName} Official Banner`}
+            className="rounded-2xl sm:rounded-3xl overflow-hidden border border-amber-400/25 bg-[#08080B] shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
+          >
+            <div className="relative w-full aspect-[16/7] sm:aspect-[21/7] max-h-[210px] bg-[#050505] overflow-hidden">
+              {!failedImages['client-header-banner'] ? (
+                <img
+                  src={clientBannerSrc}
+                  alt={`${brand.appName} Official Arena Banner`}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((p) => ({ ...p, 'client-header-banner': true }))
+                  }
+                  className="h-full w-full object-cover object-center"
+                />
+              ) : (
+                <div className="h-full w-full bg-gradient-to-r from-[#0B0D12] via-[#1C1035] to-[#0B0D12]" />
+              )}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#0B0B10] to-transparent" />
+            </div>
+
+            <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 border-t border-white/10 bg-[#0B0B10] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <img
+                  src={brandEmblemSrc}
+                  alt={`${brand.appName} emblem`}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 sm:h-10 sm:w-10 rounded-xl object-cover border border-amber-400/35 shrink-0 bg-[#050505]"
+                />
+                <div className="min-w-0">
+                  <h1 className="font-display text-sm sm:text-lg font-extrabold tracking-wide text-white uppercase leading-tight truncate">
+                    {brand.appName}
+                  </h1>
+                  <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
+                    {brand.tagline} · Free Fire Esports
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleOpenMode('All')}
+                className="min-h-[36px] px-3 sm:px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+              >
+                <span>All Brackets</span>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+              </button>
+            </div>
+          </section>
+
           {/* 1. Promo Banner Carousel (with Default Welcome Fallback) */}
           {activeBanners.length === 0 ? (
             <section aria-label="Promotional Highlights">

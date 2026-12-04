@@ -4,9 +4,13 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'full';
+  appName?: string;
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'compact' }) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  variant = 'compact',
+  appName = 'ROYAL ESPORTS',
+}) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -35,14 +39,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
           className="w-full min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold px-4 py-2.5 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
         >
           <Download className="h-4 w-4 shrink-0" />
-          <span>{isIOS ? 'Install Brutal Era on iPhone / iPad' : 'Install Brutal Era App'}</span>
+          <span>{isIOS ? `Install ${appName} on iPhone / iPad` : `Install ${appName} App`}</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={handleClick}
-          aria-label="Install Brutal Era App"
-          title="Install Brutal Era App"
+          aria-label={`Install ${appName} App`}
+          title={`Install ${appName} App`}
           className="min-h-[34px] px-2.5 py-1 rounded-full bg-violet-600/20 hover:bg-violet-600/35 border border-violet-400/40 text-violet-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 whitespace-nowrap"
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
@@ -54,7 +58,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Install Brutal Era on iOS"
+          aria-label={`Install ${appName} on iOS`}
           onClick={() => setShowIOSGuide(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
         >
@@ -63,7 +67,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
             className="w-full max-w-sm rounded-2xl bg-[#111113] border border-white/20 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-xl font-bold text-white">Install Brutal Era</h3>
+              <h3 className="font-display text-xl font-bold text-white">Install {appName}</h3>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}

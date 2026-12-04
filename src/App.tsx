@@ -76,6 +76,7 @@ type AppSection =
 
 const DEFAULT_MEDIA: AppMediaConfig = {
   brandEmblemUrl: '',
+  clientBannerUrl: '',
   modeImages: {
     'Battle Royale': '',
     'Clash Squad': '',
@@ -221,7 +222,7 @@ export default function App() {
           wRes,
           refRes,
           lbRes,
-        ] = await Promise.all([
+        ] = await Promise.allSettled([
           api.getTournaments(authToken),
           api.getBanners(),
           api.getMedia(),
@@ -233,20 +234,29 @@ export default function App() {
           api.getReferrals(authToken),
           api.getLeaderboard(authToken, leaderboardCategoryRef.current),
         ]);
-        setTournaments(tRes.tournaments);
-        setBanners(bRes.banners);
-        setMediaConfig(mediaRes);
-        setMyMatches(mRes.matches);
-        setNotifications(nRes.notifications);
-        setFaqs(sMeta.faqs);
-        setCommunityLinks(sMeta.links);
-        setTickets(tkRes.tickets);
-        setWalletTransactions(wRes.transactions);
-        setWalletRequests(wRes.requests);
-        setWalletSummary(wRes.summary);
-        setReferralData(refRes);
-        setLeaderboardEntries(lbRes.entries);
-        setUser((prev) => (prev ? { ...prev, walletBalance: wRes.balance } : prev));
+
+        if (tRes.status === 'fulfilled') {
+          setTournaments(tRes.value.tournaments);
+        } else {
+          throw tRes.reason;
+        }
+        if (bRes.status === 'fulfilled') setBanners(bRes.value.banners);
+        if (mediaRes.status === 'fulfilled') setMediaConfig(mediaRes.value);
+        if (mRes.status === 'fulfilled') setMyMatches(mRes.value.matches);
+        if (nRes.status === 'fulfilled') setNotifications(nRes.value.notifications);
+        if (sMeta.status === 'fulfilled') {
+          setFaqs(sMeta.value.faqs);
+          setCommunityLinks(sMeta.value.links);
+        }
+        if (tkRes.status === 'fulfilled') setTickets(tkRes.value.tickets);
+        if (wRes.status === 'fulfilled') {
+          setWalletTransactions(wRes.value.transactions);
+          setWalletRequests(wRes.value.requests);
+          setWalletSummary(wRes.value.summary);
+          setUser((prev) => (prev ? { ...prev, walletBalance: wRes.value.balance } : prev));
+        }
+        if (refRes.status === 'fulfilled') setReferralData(refRes.value);
+        if (lbRes.status === 'fulfilled') setLeaderboardEntries(lbRes.value.entries);
 
         if (currentUser.role === 'owner' || currentUser.role === 'staff') {
           setLoadingAdmin(true);
@@ -629,7 +639,7 @@ export default function App() {
 
           {/* Right: Balance Quick Pill (players only) + Install Button + Sleek Action Capsule */}
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="compact" />
+            <PWAInstallButton variant="compact" appName={brand.appName} />
             {!isConsoleUser && (
               <button
                 type="button"
@@ -836,6 +846,7 @@ export default function App() {
             links={communityLinks}
             tickets={tickets}
             soundHaptics={user.soundHaptics}
+            appName={brand.appName}
             userIgn={user.ign}
             userUid={user.uid}
             onBackToSettings={() => navigateToSection('settings')}
