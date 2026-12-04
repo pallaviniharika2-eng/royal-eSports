@@ -4,9 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   return {
-    base: process.env.VITE_BASE_PATH || './',
+    base: process.env.VITE_BASE_PATH || (mode === 'ghpages' ? '/royal-eSports/' : './'),
     plugins: [
       react(),
       tailwindcss(),

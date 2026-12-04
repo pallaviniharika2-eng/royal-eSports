@@ -34,7 +34,7 @@ jobs:
       - name: Build static web bundle
         run: npm run build
         env:
-          VITE_BASE_PATH: ./
+          VITE_BASE_PATH: /royal-eSports/
 
       - name: Add Jekyll bypass and SPA fallback
         run: |

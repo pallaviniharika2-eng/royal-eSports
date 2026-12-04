@@ -377,8 +377,15 @@ export default function App() {
     }
 
     let active = true;
+    const bootTimeout = window.setTimeout(() => {
+      if (active) {
+        setAuthBooting(false);
+      }
+    }, 6000);
+
     const unsubscribe = subscribeToAuthState((fbUser) => {
       if (!active) return;
+      window.clearTimeout(bootTimeout);
 
       if (!fbUser) {
         setFirebaseUid(null);
@@ -435,6 +442,7 @@ export default function App() {
 
     return () => {
       active = false;
+      window.clearTimeout(bootTimeout);
       unsubscribe();
     };
   }, []);

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
-    "build:gh-pages": "vite build && node -e \"const fs=require('fs');fs.rmSync('docs',{recursive:true,force:true});fs.cpSync('dist','docs',{recursive:true});fs.writeFileSync('docs/.nojekyll','');fs.copyFileSync('docs/index.html','docs/404.html');\"",
+    "build:gh-pages": "vite build --mode ghpages && node -e \"const fs=require('fs');fs.rmSync('docs',{recursive:true,force:true});fs.cpSync('dist','docs',{recursive:true});fs.writeFileSync('docs/.nojekyll','');fs.copyFileSync('docs/index.html','docs/404.html');\"",
     "start": "NODE_ENV=production tsx server.ts",
     "lint": "tsc --noEmit"
   },

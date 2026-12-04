@@ -22,7 +22,14 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     setImgFailed(false);
   }, [src]);
 
-  const trimmed = src?.trim();
+  const rawTrimmed = src?.trim() ?? '';
+  const baseUrl =
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const trimmed =
+    rawTrimmed.startsWith('/src/assets/') || rawTrimmed.startsWith('/assets/')
+      ? `${normalizedBase}${rawTrimmed.slice(1)}`
+      : rawTrimmed;
   const displaySrc = trimmed || ASSETS.avatarSniper;
   const initials =
     name
