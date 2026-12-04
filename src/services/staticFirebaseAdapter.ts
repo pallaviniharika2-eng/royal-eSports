@@ -11,6 +11,7 @@ import {
   firebaseAuth,
   firestoreDb,
   fromFirebaseAuthEmail,
+  isFirestoreDatabaseReady,
   toFirebaseAuthEmail,
 } from '../config/firebase';
 import { DEFAULT_BRAND_CONFIG } from '../config/brand';
@@ -228,6 +229,7 @@ function assertRoleAllowed(actualRole: UserRole, expected: UserRole | null) {
 
 async function safeGetDoc(col: string, id: string): Promise<Record<string, unknown> | null> {
   if (!firestoreDb) return null;
+  if (!(await isFirestoreDatabaseReady())) return null;
   try {
     const snap = await getDoc(doc(firestoreDb, col, id));
     return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
@@ -238,6 +240,7 @@ async function safeGetDoc(col: string, id: string): Promise<Record<string, unkno
 
 async function safeSetDoc(col: string, id: string, data: Record<string, unknown>): Promise<void> {
   if (!firestoreDb) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   try {
     await setDoc(doc(firestoreDb, col, id), data, { merge: true });
   } catch {
@@ -247,6 +250,7 @@ async function safeSetDoc(col: string, id: string, data: Record<string, unknown>
 
 async function safeGetCollection(col: string): Promise<{ id: string; data: Record<string, unknown> }[]> {
   if (!firestoreDb) return [];
+  if (!(await isFirestoreDatabaseReady())) return [];
   try {
     const snap = await getDocs(collection(firestoreDb, col));
     return snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));

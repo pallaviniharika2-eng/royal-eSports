@@ -26,6 +26,7 @@ import {
   firestoreDb,
   getFirebaseReadinessState,
   isFirebaseConfigured,
+  isFirestoreDatabaseReady,
   testFirestoreConnection,
   toFirebaseAuthEmail,
 } from '../config/firebase';
@@ -71,11 +72,13 @@ export interface FirestoreErrorInfo {
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  path: string | null,
+  silent = true
 ): never {
   const currentUser = firebaseAuth?.currentUser;
+  const rawMessage = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: rawMessage,
     authInfo: {
       userId: currentUser?.uid,
       email: currentUser?.email,
@@ -93,7 +96,9 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  if (!silent) {
+    console.warn('Firestore notice: ', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -368,6 +373,7 @@ export async function getFirestoreUserProfile(
   firebaseUid: string
 ): Promise<FirestoreUserFallbackProfile | null> {
   if (!firestoreDb || !firebaseUid) return null;
+  if (!(await isFirestoreDatabaseReady())) return null;
   const userPath = `${FIRESTORE_COLLECTIONS.players}/${firebaseUid}`;
   try {
     const snap = await getDoc(doc(firestoreDb, FIRESTORE_COLLECTIONS.players, firebaseUid));
@@ -394,6 +400,7 @@ export async function syncUserProfileToFirestore(
   profile: UserProfile
 ): Promise<void> {
   if (!firestoreDb || !firebaseUid) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   const userPath = `${FIRESTORE_COLLECTIONS.players}/${firebaseUid}`;
   try {
     await setDoc(
@@ -435,6 +442,7 @@ export async function syncUserProfileToFirestore(
 
 export async function syncTournamentsToFirestore(tournaments: Tournament[]): Promise<void> {
   if (!firestoreDb || tournaments.length === 0) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   const db = firestoreDb;
   await Promise.allSettled(
     tournaments.map(async (t) => {
@@ -491,6 +499,7 @@ export async function syncBannersAndMediaToFirestore(
   media?: AppMediaConfig
 ): Promise<void> {
   if (!firestoreDb) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   const db = firestoreDb;
   await Promise.allSettled([
     ...banners.map(async (banner) => {
@@ -559,6 +568,7 @@ export async function syncWalletSummaryToFirestore(
   transactions: WalletTransaction[]
 ): Promise<void> {
   if (!firestoreDb || !firebaseUid) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   const path = `${FIRESTORE_COLLECTIONS.players}/${firebaseUid}/wallet/summary`;
   try {
     await setDoc(
@@ -586,6 +596,7 @@ export async function syncMatchDetailsToFirestore(
   pointsRows: MatchPointsRow[]
 ): Promise<void> {
   if (!firestoreDb) return;
+  if (!(await isFirestoreDatabaseReady())) return;
   const db = firestoreDb;
   await Promise.allSettled([
     (async () => {

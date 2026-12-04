@@ -36,6 +36,7 @@ import {
   formatCurrencyFullName,
   formatRelativeTime,
   getFirestoreUserProfile,
+  isBackendAvailable,
   isFirebaseConfigured,
   normalizeAuthOrCloudError,
   resolveBrandConfig,
@@ -117,6 +118,7 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [authBooting, setAuthBooting] = useState<boolean>(() => isFirebaseConfigured());
+  const [firestoreReachable, setFirestoreReachable] = useState<boolean>(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [section, setSection] = useState<AppSection>('dashboard');
   const [dashboardResetKey, setDashboardResetKey] = useState(0);
@@ -358,9 +360,14 @@ export default function App() {
       });
 
     if (isFirebaseConfigured()) {
-      void testFirestoreConnection().then((status) => {
-        if (active && !status.reachable && status.error) {
-          setCloudNotice(status.error);
+      void testFirestoreConnection().then(async (status) => {
+        if (!active) return;
+        setFirestoreReachable(status.reachable);
+        if (!status.reachable && status.error) {
+          const hasLocalServer = await isBackendAvailable().catch(() => false);
+          if (active && !hasLocalServer) {
+            setCloudNotice(status.error);
+          }
         }
       });
     }
@@ -460,7 +467,7 @@ export default function App() {
   }, [token, user?.id, loadUserWorkspace]);
 
   useEffect(() => {
-    if (!isFirebaseConfigured() || !token || !user || !firebaseUid) return;
+    if (!isFirebaseConfigured() || !firestoreReachable || !token || !user || !firebaseUid) return;
 
     const onCloudError = (msg: string) => {
       if (msg) setCloudNotice(msg);
@@ -504,7 +511,7 @@ export default function App() {
       unsubTournaments();
       unsubBanners();
     };
-  }, [token, user?.id, firebaseUid]);
+  }, [firestoreReachable, token, user?.id, firebaseUid]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

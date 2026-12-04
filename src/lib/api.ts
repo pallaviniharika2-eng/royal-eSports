@@ -100,6 +100,7 @@ import {
   handleStaticApiRequest,
   isBackendAvailable,
 } from '../services/staticFirebaseAdapter';
+export { isBackendAvailable };
 
 export const ASSETS = {
   emblem: emblemImg,

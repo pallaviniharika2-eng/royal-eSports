@@ -1,6 +1,12 @@
 import { FirebaseApp, getApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth';
-import { Firestore, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  Firestore,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 
 export interface FirebaseConfigShape {
   apiKey: string;
@@ -166,35 +172,120 @@ if (isFirebaseConfigured(FIREBASE_CONFIG)) {
   if (typeof window !== 'undefined') {
     setPersistence(firebaseAuthInstance, browserLocalPersistence).catch(() => undefined);
   }
-  firestoreDbInstance =
-    FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CONFIG.firestoreDatabaseId !== '(default)'
-      ? getFirestore(firebaseAppInstance, FIREBASE_CONFIG.firestoreDatabaseId)
-      : getFirestore(firebaseAppInstance);
+  try {
+    const dbSettings = { experimentalAutoDetectLongPolling: true };
+    firestoreDbInstance =
+      FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CONFIG.firestoreDatabaseId !== '(default)'
+        ? initializeFirestore(firebaseAppInstance, dbSettings, FIREBASE_CONFIG.firestoreDatabaseId)
+        : initializeFirestore(firebaseAppInstance, dbSettings);
+  } catch {
+    firestoreDbInstance =
+      FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CONFIG.firestoreDatabaseId !== '(default)'
+        ? getFirestore(firebaseAppInstance, FIREBASE_CONFIG.firestoreDatabaseId)
+        : getFirestore(firebaseAppInstance);
+  }
 }
 
 export const firebaseApp = firebaseAppInstance;
 export const firebaseAuth = firebaseAuthInstance;
 export const firestoreDb = firestoreDbInstance;
 
+let cachedFirestoreProbe: Promise<{
+  reachable: boolean;
+  reason?: 'not_configured' | 'missing_database' | 'offline';
+  error?: string;
+}> | null = null;
+
+export function resetFirestoreProbeCache(): void {
+  cachedFirestoreProbe = null;
+}
+
+export async function isFirestoreDatabaseReady(): Promise<boolean> {
+  const status = await testFirestoreConnection();
+  return status.reachable;
+}
+
 export async function testFirestoreConnection(): Promise<{
   reachable: boolean;
+  reason?: 'not_configured' | 'missing_database' | 'offline';
   error?: string;
 }> {
   if (!firestoreDbInstance) {
-    return { reachable: false, error: 'Firebase Firestore is not initialized.' };
+    return {
+      reachable: false,
+      reason: 'not_configured',
+      error: 'Firebase Firestore is not initialized.',
+    };
   }
-  try {
-    await getDocFromServer(doc(firestoreDbInstance, 'test', 'connection'));
-    return { reachable: true };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration. Cloud Firestore client is offline.');
-      return {
-        reachable: false,
-        error: 'Cloud Firestore is offline. Check your connection or Firebase setup.',
-      };
+
+  if (cachedFirestoreProbe) {
+    return cachedFirestoreProbe;
+  }
+
+  cachedFirestoreProbe = (async () => {
+    // First check REST endpoint lightly so an unprovisioned "(default)" Firestore DB
+    // never triggers noisy SDK offline console errors.
+    const restBase = buildFirestoreRestBaseUrl(FIREBASE_CONFIG);
+    if (restBase && typeof fetch === 'function') {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer =
+          controller && typeof window !== 'undefined'
+            ? window.setTimeout(() => controller.abort(), 4000)
+            : null;
+        const probeRes = await fetch(
+          `${restBase}/test/connection?key=${encodeURIComponent(FIREBASE_CONFIG.apiKey)}`,
+          {
+            method: 'GET',
+            signal: controller?.signal,
+          }
+        );
+        if (timer !== null && typeof window !== 'undefined') {
+          window.clearTimeout(timer);
+        }
+        if (probeRes.status === 404) {
+          const bodyText = await probeRes.text().catch(() => '');
+          if (bodyText.toLowerCase().includes('does not exist')) {
+            return {
+              reachable: false,
+              reason: 'missing_database' as const,
+              error:
+                'Cloud Firestore database is not created yet in Firebase Console. Using live server storage.',
+            };
+          }
+          return { reachable: true };
+        }
+        if (probeRes.status === 200 || probeRes.status === 403) {
+          return { reachable: true };
+        }
+      } catch {
+        // Fall back to SDK probe below
+      }
     }
-    return { reachable: true };
-  }
+
+    try {
+      await getDocFromServer(doc(firestoreDbInstance!, 'test', 'connection'));
+      return { reachable: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (message.includes('the client is offline') || message.includes('unavailable')) {
+        return {
+          reachable: false,
+          reason: 'offline' as const,
+          error: 'Cloud Firestore is temporarily unreachable. Using live server storage.',
+        };
+      }
+      if (message.includes('does not exist')) {
+        return {
+          reachable: false,
+          reason: 'missing_database' as const,
+          error:
+            'Cloud Firestore database is not created yet in Firebase Console. Using live server storage.',
+        };
+      }
+      return { reachable: true };
+    }
+  })();
+
+  return cachedFirestoreProbe;
 }
