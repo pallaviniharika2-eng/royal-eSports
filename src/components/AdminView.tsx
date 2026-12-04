@@ -793,6 +793,7 @@ interface AdminViewProps {
   adminReferrals?: AdminReferralRecord[];
   leaderboardEntries?: LeaderboardEntry[];
   onUpdateReferralConfig?: (payload: ReferralConfig) => Promise<void>;
+  onUpdateSignupBonus?: (signupBonusBc: number) => Promise<void>;
   onResolveReferral?: (
     id: number,
     payload: {
@@ -885,6 +886,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   adminReferrals = [],
   leaderboardEntries = [],
   onUpdateReferralConfig,
+  onUpdateSignupBonus,
   onResolveReferral,
   onGrantReferralCoins,
   onUpsertLeaderboard,
@@ -956,7 +958,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (isOwner) {
       list.push({
         id: 'referrals',
-        label: 'Refer & Earn',
+        label: 'Bonuses & Referrals',
         icon: Gift,
       });
       list.push({
@@ -1416,6 +1418,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
     }
   );
   const [savingReferral, setSavingReferral] = useState(false);
+  const [signupBonusDraft, setSignupBonusDraft] = useState<number>(
+    Math.max(0, Math.trunc(Number(media.signupBonusBc ?? 0)))
+  );
+  const [savingSignupBonus, setSavingSignupBonus] = useState(false);
+
+  useEffect(() => {
+    setSignupBonusDraft(Math.max(0, Math.trunc(Number(media.signupBonusBc ?? 0))));
+  }, [media.signupBonusBc]);
 
   useEffect(() => {
     if (referralConfig) {
@@ -1522,6 +1532,26 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setError(err instanceof Error ? err.message : 'Unable to save referral settings.');
     } finally {
       setSavingReferral(false);
+    }
+  };
+
+  const handleSaveSignupBonus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateSignupBonus) return;
+    setSavingSignupBonus(true);
+    setError(null);
+    const cleanAmount = Math.max(0, Math.min(100_000, Math.trunc(Number(signupBonusDraft) || 0)));
+    try {
+      await onUpdateSignupBonus(cleanAmount);
+      flashSuccess(
+        cleanAmount === 0
+          ? 'Sign-up bonus set to 0 BC (Disabled for new players).'
+          : `New player Sign-up bonus updated to +${cleanAmount.toLocaleString()} BC.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update sign-up bonus.');
+    } finally {
+      setSavingSignupBonus(false);
     }
   };
 
@@ -5002,6 +5032,92 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       ) : activeTab === 'referrals' && isOwner ? (
         <div className="space-y-6">
+          <form
+            onSubmit={handleSaveSignupBonus}
+            className="rounded-2xl border border-amber-400/30 bg-[#111113] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-xl bg-[#1C1C20] border border-amber-400/40 flex items-center justify-center shrink-0">
+                  <BrutalCoinIcon className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-xl font-bold text-white">
+                    New Player Sign-up Bonus (Super Admin Control)
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Control how many {brand.currencyName} ({brand.currencySymbol}) a brand-new player receives automatically upon registration. Keep at 0 {brand.currencySymbol} to disable free sign-up coins.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`self-start sm:self-center shrink-0 rounded-lg border px-3 py-1.5 text-xs font-mono font-bold ${
+                  Math.max(0, Math.trunc(Number(media.signupBonusBc ?? 0))) > 0
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-white/15 bg-black/50 text-zinc-300'
+                }`}
+              >
+                Live: {Math.max(0, Math.trunc(Number(media.signupBonusBc ?? 0))).toLocaleString()}{' '}
+                {brand.currencySymbol}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="md:col-span-5 space-y-2">
+                <label className="block text-xs font-semibold text-zinc-200">
+                  Sign-up Welcome Bonus ({brand.currencySymbol})
+                </label>
+                <div className="relative">
+                  <div className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2">
+                    <BrutalCoinIcon className="h-4 w-4" />
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={signupBonusDraft}
+                    onChange={(e) =>
+                      setSignupBonusDraft(
+                        Math.max(0, Math.min(100_000, Math.trunc(Number(e.target.value) || 0)))
+                      )
+                    }
+                    className="w-full min-h-[44px] rounded-xl bg-[#050505] border border-white/15 pl-10 pr-12 py-2 text-sm font-mono font-bold text-white tabular-nums"
+                  />
+                  <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
+                    {brand.currencySymbol}
+                  </span>
+                </div>
+              </div>
+
+              <div className="md:col-span-5 flex flex-wrap gap-2">
+                {[0, 50, 100, 250, 500].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSignupBonusDraft(preset)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                      signupBonusDraft === preset
+                        ? 'bg-amber-400 text-black border-amber-400 font-bold'
+                        : 'bg-[#050505] text-zinc-300 border-white/15 hover:border-white/35'
+                    }`}
+                  >
+                    {preset === 0 ? `0 ${brand.currencySymbol} (Off)` : `+${preset} ${brand.currencySymbol}`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="md:col-span-2 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingSignupBonus || !onUpdateSignupBonus}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-black text-xs sm:text-sm font-bold cursor-pointer active:scale-95 whitespace-nowrap"
+                >
+                  {savingSignupBonus ? 'Saving...' : 'Save Bonus'}
+                </button>
+              </div>
+            </div>
+          </form>
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-2xl border border-white/15 bg-[#111113] p-4">
               <p className="text-[11px] uppercase tracking-wider text-zinc-400">Total Invites</p>

@@ -30,9 +30,24 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   api,
   DEFAULT_BRAND_CONFIG,
+  firebaseAuth,
+  firebaseSignOut,
+  firebaseUpdateCurrentPassword,
   formatCurrencyFullName,
   formatRelativeTime,
+  getFirestoreUserProfile,
+  isFirebaseConfigured,
+  normalizeAuthOrCloudError,
   resolveBrandConfig,
+  subscribeBanners,
+  subscribeToAuthState,
+  subscribeTournaments,
+  subscribeUserProfile,
+  syncBannersAndMediaToFirestore,
+  syncTournamentsToFirestore,
+  syncUserProfileToFirestore,
+  syncWalletSummaryToFirestore,
+  testFirestoreConnection,
   triggerTactileFeedback,
 } from './lib/api';
 import {
@@ -86,6 +101,7 @@ const DEFAULT_MEDIA: AppMediaConfig = {
   },
   customModes: [],
   branding: DEFAULT_BRAND_CONFIG,
+  signupBonusBc: 0,
 };
 
 const DEFAULT_WALLET_SUMMARY: WalletSummary = {
@@ -99,8 +115,15 @@ const DEFAULT_WALLET_SUMMARY: WalletSummary = {
 export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
+  const [authBooting, setAuthBooting] = useState<boolean>(() => isFirebaseConfigured());
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [section, setSection] = useState<AppSection>('dashboard');
   const [dashboardResetKey, setDashboardResetKey] = useState(0);
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = token;
+  const firebaseUidRef = useRef<string | null>(null);
+  firebaseUidRef.current = firebaseUid;
 
   // Core data states
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
@@ -237,10 +260,18 @@ export default function App() {
 
         if (tRes.status === 'fulfilled') {
           setTournaments(tRes.value.tournaments);
+          if (
+            isFirebaseConfigured() &&
+            (currentUser.role === 'owner' || currentUser.role === 'staff')
+          ) {
+            void syncTournamentsToFirestore(tRes.value.tournaments);
+          }
         } else {
           throw tRes.reason;
         }
-        if (bRes.status === 'fulfilled') setBanners(bRes.value.banners);
+        if (bRes.status === 'fulfilled') {
+          setBanners(bRes.value.banners);
+        }
         if (mediaRes.status === 'fulfilled') setMediaConfig(mediaRes.value);
         if (mRes.status === 'fulfilled') setMyMatches(mRes.value.matches);
         if (nRes.status === 'fulfilled') setNotifications(nRes.value.notifications);
@@ -254,9 +285,21 @@ export default function App() {
           setWalletRequests(wRes.value.requests);
           setWalletSummary(wRes.value.summary);
           setUser((prev) => (prev ? { ...prev, walletBalance: wRes.value.balance } : prev));
+          if (isFirebaseConfigured() && firebaseUidRef.current) {
+            void syncWalletSummaryToFirestore(
+              firebaseUidRef.current,
+              wRes.value.balance,
+              wRes.value.summary,
+              wRes.value.transactions
+            );
+          }
         }
         if (refRes.status === 'fulfilled') setReferralData(refRes.value);
         if (lbRes.status === 'fulfilled') setLeaderboardEntries(lbRes.value.entries);
+
+        if (isFirebaseConfigured() && firebaseUidRef.current) {
+          void syncUserProfileToFirestore(firebaseUidRef.current, currentUser);
+        }
 
         if (currentUser.role === 'owner' || currentUser.role === 'staff') {
           setLoadingAdmin(true);
@@ -277,6 +320,9 @@ export default function App() {
               setAdminReferralConfig(adm.referralConfig ?? null);
               setAdminReferralStats(adm.referralStats ?? null);
               setAdminReferrals(adm.adminReferrals ?? []);
+              if (isFirebaseConfigured()) {
+                void syncBannersAndMediaToFirestore(adm.banners, adm.media);
+              }
               const recStatus = await api.getRecoveryStatus().catch(() => null);
               if (recStatus) {
                 setRecoveryStatus(recStatus);
@@ -288,7 +334,7 @@ export default function App() {
         }
       } catch (err) {
         setWorkspaceError(
-          err instanceof Error ? err.message : 'Unable to sync tournament data. Tap Retry.'
+          normalizeAuthOrCloudError(err, 'Unable to sync tournament data. Tap Retry.')
         );
       } finally {
         setLoadingData(false);
@@ -310,8 +356,86 @@ export default function App() {
       .catch(() => {
         // Keep local DEFAULT_MEDIA fallback cleanly
       });
+
+    if (isFirebaseConfigured()) {
+      void testFirestoreConnection().then((status) => {
+        if (active && !status.reachable && status.error) {
+          setCloudNotice(status.error);
+        }
+      });
+    }
+
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured()) {
+      setAuthBooting(false);
+      return;
+    }
+
+    let active = true;
+    const unsubscribe = subscribeToAuthState((fbUser) => {
+      if (!active) return;
+
+      if (!fbUser) {
+        setFirebaseUid(null);
+        setAuthBooting(false);
+        return;
+      }
+
+      setFirebaseUid(fbUser.uid);
+
+      if (tokenRef.current) {
+        setAuthBooting(false);
+        return;
+      }
+
+      void (async () => {
+        try {
+          const [idToken, fallbackProfile] = await Promise.all([
+            fbUser.getIdToken(),
+            getFirestoreUserProfile(fbUser.uid),
+          ]);
+          const res = await api.exchangeFirebaseSession(idToken, {
+            identifier: fallbackProfile?.identifier,
+            fullName: fallbackProfile?.fullName ?? fbUser.displayName ?? undefined,
+            ign: fallbackProfile?.ign ?? fbUser.displayName ?? undefined,
+            uid: fallbackProfile?.uid,
+            mode: 'restore',
+          });
+          if (!active) return;
+          setAuthNotice(null);
+          setToken(res.token);
+          setUser(res.user);
+          setSection(
+            res.user.role === 'owner' || res.user.role === 'staff' ? 'admin' : 'dashboard'
+          );
+        } catch (err) {
+          if (!active) return;
+          await firebaseSignOut().catch(() => undefined);
+          setFirebaseUid(null);
+          setToken(null);
+          setUser(null);
+          setAuthNotice(
+            normalizeAuthOrCloudError(
+              err,
+              'Your saved session could not be restored. Please sign in again.'
+            )
+          );
+        } finally {
+          if (active) {
+            setAuthBooting(false);
+          }
+        }
+      })();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -328,9 +452,58 @@ export default function App() {
   }, [token, user?.id, loadUserWorkspace]);
 
   useEffect(() => {
+    if (!isFirebaseConfigured() || !token || !user || !firebaseUid) return;
+
+    const onCloudError = (msg: string) => {
+      if (msg) setCloudNotice(msg);
+    };
+
+    const unsubProfile = subscribeUserProfile(
+      firebaseUid,
+      (patch) => {
+        setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+      },
+      onCloudError
+    );
+
+    const unsubTournaments = subscribeTournaments((patches) => {
+      setTournaments((prev) => {
+        if (prev.length === 0) return prev;
+        const patchMap = new Map<number, Partial<Tournament>>();
+        for (const p of patches) {
+          if (typeof p.id === 'number') patchMap.set(p.id, p);
+        }
+        return prev.map((existing) => {
+          const patch = patchMap.get(existing.id);
+          if (!patch) return existing;
+          return {
+            ...existing,
+            ...patch,
+            isJoined: existing.isJoined,
+            roomId: existing.roomId,
+            roomPassword: existing.roomPassword,
+          };
+        });
+      });
+    }, onCloudError);
+
+    const unsubBanners = subscribeBanners((nextBanners) => {
+      setBanners(nextBanners);
+    }, onCloudError);
+
+    return () => {
+      unsubProfile();
+      unsubTournaments();
+      unsubBanners();
+    };
+  }, [token, user?.id, firebaseUid]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleSuspended = (evt: Event) => {
       const detail = (evt as CustomEvent<{ message?: string }>).detail;
+      void firebaseSignOut().catch(() => undefined);
+      setFirebaseUid(null);
       setToken(null);
       setUser(null);
       setNotifOpen(false);
@@ -373,8 +546,16 @@ export default function App() {
     }
   };
 
-  const handleAuthenticated = (newToken: string, loggedInUser: UserProfile) => {
+  const handleAuthenticated = (
+    newToken: string,
+    loggedInUser: UserProfile,
+    fbUid?: string
+  ) => {
     setAuthNotice(null);
+    setCloudNotice(null);
+    if (fbUid) {
+      setFirebaseUid(fbUid);
+    }
     setToken(newToken);
     setUser(loggedInUser);
     setSection(loggedInUser.role === 'owner' || loggedInUser.role === 'staff' ? 'admin' : 'dashboard');
@@ -388,7 +569,10 @@ export default function App() {
         // Proceed with client state clear
       }
     }
+    await firebaseSignOut().catch(() => undefined);
+    setFirebaseUid(null);
     setAuthNotice(null);
+    setCloudNotice(null);
     setToken(null);
     setUser(null);
     setRecoveryStatus(null);
@@ -504,6 +688,20 @@ export default function App() {
       await refreshAll();
     }
   };
+
+  if (authBooting) {
+    return (
+      <div className="min-h-screen bg-[#050505] text-zinc-100 flex items-center justify-center px-6">
+        <div className="text-center space-y-3">
+          <div className="h-10 w-10 mx-auto rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
+          <p className="font-display text-xl font-bold tracking-wide uppercase text-white">
+            {brand.appName}
+          </p>
+          <p className="text-xs text-zinc-400">Restoring your session...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!token || !user) {
     return (
@@ -719,6 +917,23 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-12">
+        {cloudNotice && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-amber-400/35 bg-[#171209] px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-100"
+          >
+            <span>{cloudNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCloudNotice(null)}
+              aria-label="Dismiss notice"
+              className="text-amber-200 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {workspaceError && (
           <div className="mb-5 rounded-xl border border-white/30 bg-[#111113] px-4 py-3 flex items-center justify-between gap-3 text-sm text-zinc-100">
             <span>{workspaceError}</span>
@@ -992,6 +1207,17 @@ export default function App() {
               setAdminReferralConfig(res.config);
               await refreshAll();
             }}
+            onUpdateSignupBonus={
+              user.role === 'owner'
+                ? async (signupBonusBc) => {
+                    const res = await api.updateSignupBonus(token, signupBonusBc);
+                    setMediaConfig(res.media);
+                    if (isFirebaseConfigured()) {
+                      void syncBannersAndMediaToFirestore(banners, res.media);
+                    }
+                  }
+                : undefined
+            }
             onResolveReferral={async (id, payload) => {
               await api.resolveAdminReferral(token, id, payload);
               await refreshAll();
@@ -1033,6 +1259,9 @@ export default function App() {
               user.role === 'owner'
                 ? async (payload) => {
                     const res = await api.updateOwnerCredentials(token, payload);
+                    if (payload.newPassword && firebaseAuth?.currentUser) {
+                      await firebaseUpdateCurrentPassword(payload.newPassword).catch(() => undefined);
+                    }
                     setUser(res.user);
                   }
                 : undefined

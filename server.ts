@@ -352,6 +352,7 @@ function initDatabase() {
     }
   };
   ensureColumn('users', 'is_suspended', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('users', 'firebase_uid', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'staff_permissions_json', "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn('users', 'referral_code', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'avatar_url', "TEXT NOT NULL DEFAULT ''");
@@ -430,6 +431,7 @@ function initDatabase() {
   ensureSetting.run('referral_reward_bc', '100');
   ensureSetting.run('referral_referee_bonus_bc', '50');
   ensureSetting.run('referral_qualifying_rule', 'first_match');
+  ensureSetting.run('signup_bonus_bc', '0');
   ensureSetting.run('platform_recovery_key_hash', '');
   ensureSetting.run('super_admin_karan_initialized', '0');
   ensureSetting.run('royal_esports_rebrand_v1', '0');
@@ -2911,6 +2913,15 @@ function sanitizeImageSrc(value: unknown): string | null {
   return sanitizeUrl(trimmed);
 }
 
+function getSignupBonusAmount(): number {
+  const row = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'signup_bonus_bc'")
+    .get() as { value: string } | undefined;
+  const parsed = Math.trunc(Number(row?.value ?? 0));
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.min(100_000, parsed);
+}
+
 function getAppMediaConfig() {
   const rows = db.prepare('SELECT key, value FROM app_settings').all() as {
     key: string;
@@ -2935,6 +2946,7 @@ function getAppMediaConfig() {
     clientBannerUrl: map.get('brand_banner_url') ?? '',
     modeImages,
     customModes,
+    signupBonusBc: getSignupBonusAmount(),
     branding: {
       appName: (map.get('brand_app_name') ?? '').trim() || 'ROYAL ESPORTS',
       appShortTag: ((map.get('brand_short_tag') ?? '').trim() || 'RE').toUpperCase().slice(0, 4),
@@ -3018,13 +3030,14 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
   const nowIso = new Date().toISOString();
   const newUserReferralCode = generateUniqueReferralCode(cleanIgn);
   const refConfig = getReferralConfig();
+  const signupBonusBc = getSignupBonusAmount();
 
   try {
     db.exec('BEGIN IMMEDIATE');
     const insert = db
       .prepare(
         `INSERT INTO users (identifier, full_name, ign, uid, password_hash, role, wallet_balance, referral_code, notify_reminders, sound_haptics, card_view, created_at)
-         VALUES (?, ?, ?, ?, ?, 'user', 500, ?, 1, 1, 'detailed', ?)`
+         VALUES (?, ?, ?, ?, ?, 'user', ?, ?, 1, 1, 'detailed', ?)`
       )
       .run(
         cleanId,
@@ -3032,18 +3045,25 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
         cleanIgn,
         cleanUid,
         hashPassword(password),
+        signupBonusBc,
         newUserReferralCode,
         nowIso
       );
     const userId = Number(insert.lastInsertRowid);
-    db.prepare(
-      `INSERT INTO transactions (user_id, type, amount, description, status, created_at)
-       VALUES (?, 'Signup Bonus', 500, 'ROYAL ESPORTS Welcome Bonus', 'Completed', ?)`
-    ).run(userId, nowIso);
+    if (signupBonusBc > 0) {
+      db.prepare(
+        `INSERT INTO transactions (user_id, type, amount, description, status, created_at)
+         VALUES (?, 'Signup Bonus', ?, 'ROYAL ESPORTS Welcome Bonus', 'Completed', ?)`
+      ).run(userId, signupBonusBc, nowIso);
+    }
+    const welcomeBody =
+      signupBonusBc > 0
+        ? `Your account is active with +${signupBonusBc} BC (Brutal Coins) Welcome Bonus. Join an upcoming lobby to compete.`
+        : 'Your account is active. Join an upcoming lobby or add BC in your Wallet to compete.';
     db.prepare(
       `INSERT INTO notifications (user_id, title, body, is_read, created_at)
-       VALUES (?, 'Welcome to ROYAL ESPORTS', 'Your account is active with +500 BC (Brutal Coins) Welcome Bonus. Join an upcoming lobby to compete.', 0, ?)`
-    ).run(userId, nowIso);
+       VALUES (?, 'Welcome to ROYAL ESPORTS', ?, 0, ?)`
+    ).run(userId, welcomeBody, nowIso);
 
     if (referrer && refConfig.enabled) {
       // Zero upfront payout risk: referral starts in 'pending' until qualifying action completes
@@ -3117,6 +3137,342 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
   const token = createSessionForUser(user.id);
   res.json({ token, user });
+});
+
+const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || 'royal-esports-95b3e').trim();
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedFirebaseCerts: Record<string, string> = {};
+let firebaseCertsExpiresAt = 0;
+
+function toServerFirebaseEmail(identifier: string): string {
+  const trimmed = identifier.trim().toLowerCase();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  const safeSlug =
+    trimmed
+      .replace(/[^a-z0-9._+-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'player';
+  return `${safeSlug}@users.royalesports.app`;
+}
+
+async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && Object.keys(cachedFirebaseCerts).length > 0 && now < firebaseCertsExpiresAt) {
+    return cachedFirebaseCerts;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL, { method: 'GET' });
+  if (!resp.ok) {
+    throw new Error(`Unable to load Firebase public certificates (${resp.status}).`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+  cachedFirebaseCerts = certs;
+  firebaseCertsExpiresAt = now + maxAgeSec * 1000;
+  return certs;
+}
+
+function decodeBase64UrlJson<T>(segment: string): T {
+  const padded = segment.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (segment.length % 4)) % 4);
+  const jsonText = Buffer.from(padded, 'base64').toString('utf8');
+  return JSON.parse(jsonText) as T;
+}
+
+async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string; name: string }> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed Firebase ID token.');
+  }
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const header = decodeBase64UrlJson<{ alg?: string; kid?: string }>(headerB64);
+  const payload = decodeBase64UrlJson<{
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    auth_time?: number;
+    email?: string;
+    name?: string;
+  }>(payloadB64);
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    throw new Error('Unsupported Firebase token header.');
+  }
+
+  let certs = await getFirebasePublicCerts(false);
+  let pem = certs[header.kid];
+  if (!pem) {
+    certs = await getFirebasePublicCerts(true);
+    pem = certs[header.kid];
+  }
+  if (!pem) {
+    throw new Error('Unknown Firebase signing key.');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+
+  const sigBuf = Buffer.from(
+    signatureB64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (signatureB64.length % 4)) % 4),
+    'base64'
+  );
+  if (!verifier.verify(pem, sigBuf)) {
+    throw new Error('Firebase token signature verification failed.');
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+  if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIssuer) {
+    throw new Error('Firebase token project mismatch.');
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 128) {
+    throw new Error('Firebase token subject is invalid.');
+  }
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+    throw new Error('Firebase session expired. Please sign in again.');
+  }
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+    throw new Error('Firebase token issued-at timestamp is invalid.');
+  }
+  if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
+    throw new Error('Firebase auth timestamp is invalid.');
+  }
+
+  return {
+    uid: payload.sub.trim(),
+    email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+    name: typeof payload.name === 'string' ? payload.name.trim() : '',
+  };
+}
+
+app.post('/api/auth/firebase-session', async (req: Request, res: Response) => {
+  const { idToken, identifier, fullName, ign, uid, referralCode, expectedRole, mode } =
+    req.body ?? {};
+  if (typeof idToken !== 'string' || idToken.trim().length < 20) {
+    res.status(400).json({ error: 'Valid Firebase ID token is required.' });
+    return;
+  }
+
+  let normalizedExpectedRole: 'user' | 'staff' | 'owner' | null = null;
+  if (typeof expectedRole === 'string' && expectedRole.trim()) {
+    const rawExpected = expectedRole.trim().toLowerCase();
+    if (rawExpected === 'player' || rawExpected === 'user') {
+      normalizedExpectedRole = 'user';
+    } else if (rawExpected === 'staff') {
+      normalizedExpectedRole = 'staff';
+    } else if (rawExpected === 'super_admin' || rawExpected === 'owner' || rawExpected === 'admin') {
+      normalizedExpectedRole = 'owner';
+    } else {
+      res.status(400).json({ error: 'Invalid role selected for sign in.' });
+      return;
+    }
+  }
+
+  let verified: { uid: string; email: string; name: string };
+  try {
+    verified = await verifyFirebaseIdToken(idToken.trim());
+  } catch (err) {
+    res.status(401).json({
+      error: err instanceof Error ? err.message : 'Firebase session verification failed.',
+    });
+    return;
+  }
+
+  const cleanRequestedId = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
+  let row = db
+    .prepare('SELECT * FROM users WHERE firebase_uid = ?')
+    .get(verified.uid) as Record<string, unknown> | undefined;
+
+  if (!row && verified.email) {
+    const emailMatched = db
+      .prepare('SELECT * FROM users WHERE identifier = ?')
+      .get(verified.email) as Record<string, unknown> | undefined;
+    if (emailMatched) {
+      row = emailMatched;
+    } else if (
+      cleanRequestedId &&
+      toServerFirebaseEmail(cleanRequestedId) === verified.email
+    ) {
+      row = db
+        .prepare('SELECT * FROM users WHERE identifier = ?')
+        .get(cleanRequestedId) as Record<string, unknown> | undefined;
+    } else if (verified.email.endsWith('@users.royalesports.app')) {
+      const stripped = verified.email.slice(0, -'@users.royalesports.app'.length);
+      row = db
+        .prepare('SELECT * FROM users WHERE identifier = ?')
+        .get(stripped) as Record<string, unknown> | undefined;
+    }
+  }
+
+  if (row) {
+    if (mode === 'signup') {
+      res.status(409).json({
+        error: 'An account with this email/mobile/username already exists. Try signing in instead.',
+      });
+      return;
+    }
+    if (Boolean(row.is_suspended)) {
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(row.id));
+      res.status(403).json({ error: 'Account Suspended by Owner', code: 'ACCOUNT_SUSPENDED' });
+      return;
+    }
+    const existingUser = mapUserRow(row);
+    if (normalizedExpectedRole && existingUser.role !== normalizedExpectedRole) {
+      const actualLabel =
+        existingUser.role === 'owner'
+          ? 'Super Admin'
+          : existingUser.role === 'staff'
+          ? 'Staff'
+          : 'Player';
+      res.status(403).json({
+        error:
+          actualLabel === 'Player'
+            ? 'Player accounts cannot sign in to Staff or Super Admin portals.'
+            : `This account is a ${actualLabel} account. Use the ${actualLabel} portal to sign in.`,
+      });
+      return;
+    }
+
+    if (String(row.firebase_uid ?? '') !== verified.uid) {
+      db.prepare('UPDATE users SET firebase_uid = ? WHERE id = ?').run(verified.uid, existingUser.id);
+      row = db.prepare('SELECT * FROM users WHERE id = ?').get(existingUser.id) as Record<
+        string,
+        unknown
+      >;
+    }
+
+    const token = createSessionForUser(existingUser.id);
+    res.json({ token, user: mapUserRow(row) });
+    return;
+  }
+
+  if (normalizedExpectedRole && normalizedExpectedRole !== 'user') {
+    res.status(403).json({
+      error: 'No Staff or Super Admin account exists for these credentials.',
+    });
+    return;
+  }
+
+  // New Firebase-authenticated user: strictly provision as 'user' (Player) role only
+  const resolvedId =
+    cleanRequestedId && toServerFirebaseEmail(cleanRequestedId) === verified.email
+      ? cleanRequestedId
+      : verified.email.endsWith('@users.royalesports.app')
+      ? verified.email.slice(0, -'@users.royalesports.app'.length)
+      : verified.email || `fb_${verified.uid.slice(0, 12)}`;
+
+  const cleanName =
+    typeof fullName === 'string' && fullName.trim().length >= 2
+      ? fullName.trim()
+      : verified.name || 'Arena Player';
+  const cleanIgn =
+    typeof ign === 'string' && ign.trim().length >= 2
+      ? ign.trim()
+      : verified.name || 'RE丨PLAYER';
+  const cleanUid =
+    typeof uid === 'string' && /^\d{6,14}$/.test(uid.trim())
+      ? uid.trim()
+      : String(1000000000 + crypto.randomInt(0, 899999999));
+
+  if (mode === 'signup') {
+    if (typeof fullName !== 'string' || fullName.trim().length < 2) {
+      res.status(400).json({ error: 'Full Name must be at least 2 characters.' });
+      return;
+    }
+    if (typeof ign !== 'string' || ign.trim().length < 2) {
+      res.status(400).json({ error: 'Free Fire IGN must be at least 2 characters.' });
+      return;
+    }
+    if (typeof uid !== 'string' || !/^\d{6,14}$/.test(uid.trim())) {
+      res.status(400).json({ error: 'Free Fire UID must be 6 to 14 digits.' });
+      return;
+    }
+  }
+
+  const cleanRefCode = typeof referralCode === 'string' ? referralCode.trim().toUpperCase() : '';
+  let referrer: { id: number; uid: string; referral_code: string; is_suspended: number } | undefined;
+  if (cleanRefCode.length > 0) {
+    referrer = db
+      .prepare('SELECT id, uid, referral_code, is_suspended FROM users WHERE UPPER(referral_code) = ?')
+      .get(cleanRefCode) as
+      | { id: number; uid: string; referral_code: string; is_suspended: number }
+      | undefined;
+    if (!referrer || Boolean(referrer.is_suspended)) {
+      res.status(400).json({ error: 'Referral code not found or inactive.' });
+      return;
+    }
+    if (referrer.uid === cleanUid) {
+      res.status(400).json({ error: 'Cannot use your own Free Fire UID for a referral.' });
+      return;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const newUserReferralCode = generateUniqueReferralCode(cleanIgn);
+  const refConfig = getReferralConfig();
+  const signupBonusBc = getSignupBonusAmount();
+
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const insert = db
+      .prepare(
+        `INSERT INTO users (identifier, firebase_uid, full_name, ign, uid, password_hash, role, wallet_balance, referral_code, notify_reminders, sound_haptics, card_view, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'user', ?, ?, 1, 1, 'detailed', ?)`
+      )
+      .run(
+        resolvedId,
+        verified.uid,
+        cleanName,
+        cleanIgn,
+        cleanUid,
+        hashPassword(crypto.randomBytes(24).toString('hex')),
+        signupBonusBc,
+        newUserReferralCode,
+        nowIso
+      );
+    const userId = Number(insert.lastInsertRowid);
+    if (signupBonusBc > 0) {
+      db.prepare(
+        `INSERT INTO transactions (user_id, type, amount, description, status, created_at)
+         VALUES (?, 'Signup Bonus', ?, 'ROYAL ESPORTS Welcome Bonus', 'Completed', ?)`
+      ).run(userId, signupBonusBc, nowIso);
+    }
+    const welcomeBody =
+      signupBonusBc > 0
+        ? `Your account is active with +${signupBonusBc} BC (Brutal Coins) Welcome Bonus. Join an upcoming lobby to compete.`
+        : 'Your account is active. Join an upcoming lobby or add BC in your Wallet to compete.';
+    db.prepare(
+      `INSERT INTO notifications (user_id, title, body, is_read, created_at)
+       VALUES (?, 'Welcome to ROYAL ESPORTS', ?, 0, ?)`
+    ).run(userId, welcomeBody, nowIso);
+
+    if (referrer && refConfig.enabled) {
+      db.prepare(
+        `INSERT INTO referrals (referrer_id, referred_user_id, referral_code, status, qualifying_rule, reward_amount, referee_bonus_amount, created_at, completed_at)
+         VALUES (?, ?, ?, 'pending', ?, 0, 0, ?, '')`
+      ).run(referrer.id, userId, referrer.referral_code, refConfig.qualifyingRule, nowIso);
+    }
+
+    db.exec('COMMIT');
+    const createdRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as Record<
+      string,
+      unknown
+    >;
+    const token = createSessionForUser(userId);
+    res.status(201).json({ token, user: mapUserRow(createdRow) });
+  } catch (err) {
+    db.exec('ROLLBACK');
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Firebase session creation failed.' });
+  }
 });
 
 app.get('/api/auth/super-admin-status', (_req: Request, res: Response) => {
@@ -5807,12 +6163,41 @@ app.put('/api/admin/media', requireOwner, (req: AuthenticatedRequest, res: Respo
     }
   }
 
+  if (req.body && req.body.signupBonusBc !== undefined) {
+    const nextSignupBonus = Math.round(Number(req.body.signupBonusBc));
+    if (!Number.isFinite(nextSignupBonus) || nextSignupBonus < 0 || nextSignupBonus > 100_000) {
+      res.status(400).json({ error: 'Sign-up bonus must be between 0 and 100,000 BC.' });
+      return;
+    }
+    upsert.run('signup_bonus_bc', String(nextSignupBonus));
+  }
+
   logAudit(
     req.user,
     'Updated White-Label Branding & Media',
     `${req.user!.fullName} updated branding, logo, or mode images`
   );
   res.json(getAppMediaConfig());
+});
+
+app.put('/api/owner/signup-bonus', requireOwner, (req: AuthenticatedRequest, res: Response) => {
+  const { signupBonusBc } = req.body ?? {};
+  const parsed = Number(signupBonusBc);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100_000) {
+    res.status(400).json({ error: 'Sign-up bonus must be between 0 and 100,000 BC.' });
+    return;
+  }
+  const cleanAmount = Math.trunc(parsed);
+  db.prepare(
+    'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run('signup_bonus_bc', String(cleanAmount));
+
+  logAudit(
+    req.user,
+    'Updated Sign-up Bonus',
+    `Super Admin set new player Sign-up Bonus to ${cleanAmount} BC`
+  );
+  res.json({ signupBonusBc: cleanAmount, media: getAppMediaConfig() });
 });
 
 app.post(

@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserRole() {
+      return userDocExists()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : 'user';
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && currentUserRole() == 'owner';
+    }
+
+    function isStaffOrAdmin() {
+      return isAuthenticated() && (currentUserRole() == 'owner' || currentUserRole() == 'staff');
+    }
+
+    function hasOnlyAllowedUserFields(data) {
+      return data.keys().hasOnly([
+        'appUserId',
+        'firebaseUid',
+        'authEmail',
+        'identifier',
+        'fullName',
+        'ign',
+        'uid',
+        'role',
+        'walletBalance',
+        'referralCode',
+        'avatarUrl',
+        'bio',
+        'pinnedBadges',
+        'matchesPlayed',
+        'winsCount',
+        'killsCount',
+        'isSuspended',
+        'staffPermissions',
+        'notifyReminders',
+        'soundHaptics',
+        'cardView',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function isValidUserCreate() {
+      return isAuthenticated() &&
+        hasOnlyAllowedUserFields(request.resource.data) &&
+        request.resource.data.firebaseUid == request.auth.uid &&
+        request.resource.data.role == 'user' &&
+        (!('walletBalance' in request.resource.data) || request.resource.data.walletBalance is number) &&
+        (!('isSuspended' in request.resource.data) || request.resource.data.isSuspended == false);
+    }
+
+    function isValidSelfUserUpdate() {
+      return isAuthenticated() &&
+        hasOnlyAllowedUserFields(request.resource.data) &&
+        request.resource.data.role == resource.data.role &&
+        (!('walletBalance' in request.resource.data) || request.resource.data.walletBalance == resource.data.walletBalance) &&
+        (!('isSuspended' in request.resource.data) || request.resource.data.isSuspended == resource.data.isSuspended) &&
+        (!('staffPermissions' in request.resource.data) || request.resource.data.staffPermissions == resource.data.staffPermissions);
+    }
+
+    // ===============================================================
+    // Collections
+    // ===============================================================
+
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isOwner(userId) && isValidUserCreate();
+      allow update: if isSuperAdmin() || (isOwner(userId) && isValidSelfUserUpdate());
+      allow delete: if isSuperAdmin();
+
+      match /wallet/{docId} {
+        allow read: if isOwner(userId) || isSuperAdmin();
+        allow write: if isOwner(userId) || isSuperAdmin();
+      }
+    }
+
+    match /tournaments/{tournamentId} {
+      allow read: if isAuthenticated();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /registrations/{tournamentId} {
+      allow read: if isAuthenticated();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /match_points_table/{tournamentId} {
+      allow read: if isAuthenticated();
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /promo_banners/{bannerId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /app_config/{configId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

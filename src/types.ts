@@ -81,6 +81,7 @@ export interface AppMediaConfig {
   modeImages: Record<string, string>;
   customModes?: CustomGameMode[];
   branding?: WhiteLabelBrandConfig;
+  signupBonusBc?: number;
 }
 
 export interface ClientResetOptions {

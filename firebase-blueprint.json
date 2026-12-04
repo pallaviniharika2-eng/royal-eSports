@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "ROYAL ESPORTS player, staff, or super admin profile keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "appUserId": { "type": "number" },
+        "firebaseUid": { "type": "string" },
+        "identifier": { "type": "string" },
+        "fullName": { "type": "string" },
+        "ign": { "type": "string" },
+        "uid": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "staff", "owner"] },
+        "walletBalance": { "type": "number" },
+        "referralCode": { "type": "string" },
+        "isSuspended": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["firebaseUid", "identifier", "fullName", "ign", "uid", "role"]
+    },
+    "WalletSummary": {
+      "title": "WalletSummary",
+      "description": "Synced Brutal Coins wallet summary and recent ledger entries for a user.",
+      "type": "object",
+      "properties": {
+        "balance": { "type": "number" },
+        "summary": { "type": "object" },
+        "recentTransactions": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["balance"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Public tournament match metadata (excluding private room vault credentials).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "title": { "type": "string" },
+        "mode": { "type": "string" },
+        "format": { "type": "string" },
+        "map": { "type": "string" },
+        "entryType": { "type": "string" },
+        "entryFee": { "type": "number" },
+        "prizePool": { "type": "number" },
+        "startTime": { "type": "string" },
+        "totalSlots": { "type": "number" },
+        "joinedSlots": { "type": "number" },
+        "status": { "type": "string" },
+        "roomReleased": { "type": "boolean" },
+        "roomLocked": { "type": "boolean" },
+        "prizesCredited": { "type": "boolean" }
+      },
+      "required": ["id", "title", "mode", "format", "status"]
+    },
+    "PromoBanner": {
+      "title": "PromoBanner",
+      "description": "Promotional banner displayed on the ROYAL ESPORTS arena header.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "tag": { "type": "string" },
+        "target": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["id", "title"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Public ROYAL ESPORTS media and branding configuration.",
+      "type": "object",
+      "properties": {
+        "brandEmblemUrl": { "type": "string" },
+        "clientBannerUrl": { "type": "string" },
+        "modeImages": { "type": "object" },
+        "customModes": { "type": "array" },
+        "branding": { "type": "object" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Player, staff, and super admin user documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/wallet/{docId}": {
+      "schema": "WalletSummary",
+      "description": "User-private wallet summary and recent transaction history."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": "Tournament",
+      "description": "Live public tournament schedule, slot counts, and status."
+    },
+    "/registrations/{tournamentId}": {
+      "schema": "object",
+      "description": "Public joined slot roster per tournament."
+    },
+    "/match_points_table/{tournamentId}": {
+      "schema": "object",
+      "description": "Published tournament leaderboard and payout summary."
+    },
+    "/promo_banners/{bannerId}": {
+      "schema": "PromoBanner",
+      "description": "Arena promotional banners."
+    },
+    "/app_config/{configId}": {
+      "schema": "AppConfig",
+      "description": "Application branding and media configuration."
+    }
+  }
+}

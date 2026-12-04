@@ -63,12 +63,36 @@ export type { WhiteLabelBrandConfig } from '../config/brand';
 export {
   FIREBASE_CONFIG,
   FIRESTORE_COLLECTIONS,
+  firebaseApp,
+  firebaseAuth,
+  firestoreDb,
   isFirebaseConfigured,
   getFirebaseReadinessState,
+  testFirestoreConnection,
 } from '../config/firebase';
 export {
+  OperationType,
   cloudPersistenceService,
+  extractFirebaseErrorCode,
+  firebaseProvisionMigratedUser,
+  firebaseSendPasswordReset,
+  firebaseSignIn,
+  firebaseSignOut,
+  firebaseSignUp,
+  firebaseUpdateCurrentPassword,
+  getCurrentFirebaseIdToken,
+  getFirestoreUserProfile,
+  handleFirestoreError,
   normalizeAuthOrCloudError,
+  subscribeBanners,
+  subscribeToAuthState,
+  subscribeTournaments,
+  subscribeUserProfile,
+  syncBannersAndMediaToFirestore,
+  syncMatchDetailsToFirestore,
+  syncTournamentsToFirestore,
+  syncUserProfileToFirestore,
+  syncWalletSummaryToFirestore,
   useFirebaseReadiness,
 } from '../services/firebaseService';
 import { normalizeAuthOrCloudError } from '../services/firebaseService';
@@ -783,6 +807,23 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  exchangeFirebaseSession: (
+    idToken: string,
+    payload?: {
+      identifier?: string;
+      fullName?: string;
+      ign?: string;
+      uid?: string;
+      referralCode?: string;
+      expectedRole?: 'player' | 'staff' | 'super_admin' | 'user' | 'owner';
+      mode?: 'signup' | 'login' | 'restore';
+    }
+  ) =>
+    request<{ token: string; user: UserProfile }>('/api/auth/firebase-session', null, {
+      method: 'POST',
+      body: JSON.stringify({ idToken, ...(payload ?? {}) }),
+    }),
+
   logout: (token: string) =>
     request<{ ok: boolean }>('/api/auth/logout', token, { method: 'POST' }),
 
@@ -1033,6 +1074,12 @@ export const api = {
     request<AppMediaConfig>('/api/admin/media', token, {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+
+  updateSignupBonus: (token: string, signupBonusBc: number) =>
+    request<{ signupBonusBc: number; media: AppMediaConfig }>('/api/owner/signup-bonus', token, {
+      method: 'PUT',
+      body: JSON.stringify({ signupBonusBc }),
     }),
 
   createCustomMode: (

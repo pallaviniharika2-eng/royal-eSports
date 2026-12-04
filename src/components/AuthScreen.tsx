@@ -10,13 +10,27 @@ import {
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react';
-import { ASSETS, api, formatCurrencyFullName, resolveBrandConfig } from '../lib/api';
+import {
+  ASSETS,
+  api,
+  extractFirebaseErrorCode,
+  firebaseProvisionMigratedUser,
+  firebaseSendPasswordReset,
+  firebaseSignIn,
+  firebaseSignOut,
+  firebaseSignUp,
+  formatCurrencyFullName,
+  isFirebaseConfigured,
+  normalizeAuthOrCloudError,
+  resolveBrandConfig,
+  syncUserProfileToFirestore,
+} from '../lib/api';
 import { AppMediaConfig, UserProfile } from '../types';
 
 interface AuthScreenProps {
   initialNotice?: string | null;
   mediaConfig?: AppMediaConfig;
-  onAuthenticated: (token: string, user: UserProfile) => void;
+  onAuthenticated: (token: string, user: UserProfile, firebaseUid?: string) => void;
 }
 
 type LoginRoleTab = 'player' | 'staff' | 'super_admin';
@@ -192,10 +206,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         password,
         ign: ign.trim() || undefined,
       });
+      let fbUid: string | undefined;
+      if (isFirebaseConfigured()) {
+        try {
+          const provisioned = await firebaseProvisionMigratedUser(
+            cleanIdentifier,
+            password,
+            res.user
+          );
+          fbUid = provisioned?.firebaseUser.uid;
+        } catch {
+          // Non-fatal Firebase mirror failure during initial setup
+        }
+      }
       setHasSuperAdmin(true);
-      onAuthenticated(res.token, res.user);
+      onAuthenticated(res.token, res.user, fbUid);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Initial Super Admin setup failed.');
+      setError(normalizeAuthOrCloudError(err, 'Initial Super Admin setup failed.'));
     } finally {
       setLoading(false);
     }
@@ -238,22 +265,94 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     setLoading(true);
     try {
+      const useFirebase = isFirebaseConfigured();
+
       if (roleTab === 'player' && mode === 'signup') {
-        const res = await api.signup({
-          identifier: cleanIdentifier,
-          password,
-          fullName: cleanName,
-          ign: cleanIgn,
-          uid: cleanUid,
-          referralCode: cleanReferral || undefined,
-        });
-        onAuthenticated(res.token, res.user);
+        if (useFirebase) {
+          const fbAuth = await firebaseSignUp({
+            identifier: cleanIdentifier,
+            password,
+            fullName: cleanName,
+            ign: cleanIgn,
+            uid: cleanUid,
+            referralCode: cleanReferral || undefined,
+          });
+          try {
+            const res = await api.exchangeFirebaseSession(fbAuth.idToken, {
+              identifier: cleanIdentifier,
+              fullName: cleanName,
+              ign: cleanIgn,
+              uid: cleanUid,
+              referralCode: cleanReferral || undefined,
+              expectedRole: 'player',
+              mode: 'signup',
+            });
+            void syncUserProfileToFirestore(fbAuth.firebaseUser.uid, res.user);
+            onAuthenticated(res.token, res.user, fbAuth.firebaseUser.uid);
+          } catch (exchangeErr) {
+            await fbAuth.firebaseUser.delete().catch(() => firebaseSignOut().catch(() => undefined));
+            throw exchangeErr;
+          }
+        } else {
+          const res = await api.signup({
+            identifier: cleanIdentifier,
+            password,
+            fullName: cleanName,
+            ign: cleanIgn,
+            uid: cleanUid,
+            referralCode: cleanReferral || undefined,
+          });
+          onAuthenticated(res.token, res.user);
+        }
+      } else if (useFirebase) {
+        try {
+          const fbAuth = await firebaseSignIn(cleanIdentifier, password);
+          try {
+            const res = await api.exchangeFirebaseSession(fbAuth.idToken, {
+              identifier: cleanIdentifier,
+              expectedRole: roleTab,
+              mode: 'login',
+            });
+            void syncUserProfileToFirestore(fbAuth.firebaseUser.uid, res.user);
+            onAuthenticated(res.token, res.user, fbAuth.firebaseUser.uid);
+          } catch (exchangeErr) {
+            await firebaseSignOut().catch(() => undefined);
+            throw exchangeErr;
+          }
+        } catch (fbErr) {
+          const code = extractFirebaseErrorCode(fbErr);
+          const canMigrateLegacy =
+            code === 'auth/user-not-found' ||
+            code === 'auth/invalid-credential' ||
+            code === 'auth/invalid-login-credentials' ||
+            code === 'auth/wrong-password';
+
+          if (!canMigrateLegacy) {
+            throw fbErr;
+          }
+
+          // Verify pre-existing backend account (e.g. Super Admin Karan50762@gmail.com or Staff)
+          // and provision it into Firebase Auth on first login.
+          const legacyRes = await api.login(cleanIdentifier, password, roleTab);
+          let fbUid: string | undefined;
+          try {
+            const provisioned = await firebaseProvisionMigratedUser(
+              cleanIdentifier,
+              password,
+              legacyRes.user
+            );
+            fbUid = provisioned?.firebaseUser.uid;
+          } catch {
+            // Keep authenticated via verified backend session even if Firebase sync fails
+          }
+          onAuthenticated(legacyRes.token, legacyRes.user, fbUid);
+        }
       } else {
         const res = await api.login(cleanIdentifier, password, roleTab);
         onAuthenticated(res.token, res.user);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
+      setError(normalizeAuthOrCloudError(err, 'Authentication failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -275,6 +374,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         roleTab,
       });
       if (res.flow === 'otp') {
+        if (roleTab === 'player' && cleanIdentifier.includes('@') && isFirebaseConfigured()) {
+          void firebaseSendPasswordReset(cleanIdentifier).catch(() => undefined);
+        }
         setRecoveryStep('verify');
         setRecoveryDeliveryMode(res.deliveryMode ?? null);
         setRecoveryPreviewOtp(res.previewOtp ?? null);
@@ -290,7 +392,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setSuccessNotice(res.message);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start password recovery.');
+      setError(normalizeAuthOrCloudError(err, 'Could not start password recovery.'));
     } finally {
       setLoading(false);
     }
@@ -418,6 +520,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       ? 'Create Player Profile'
       : 'Player Sign In';
 
+  const signupBonus = Math.max(0, Math.round(Number(mediaConfig?.signupBonusBc ?? 0)));
+
   const headingSubtitle =
     mode === 'forgot'
       ? roleTab === 'super_admin'
@@ -430,7 +534,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       : roleTab === 'staff'
       ? 'Operational login for Room ID & Password drops, roster checks, and draft score updates.'
       : mode === 'signup'
-      ? `Link your Free Fire IGN and UID to unlock tournament lobbies and +500 ${currencyLabel} welcome bonus.`
+      ? signupBonus > 0
+        ? `Link your Free Fire IGN and UID to unlock tournament lobbies and +${signupBonus.toLocaleString()} ${currencyLabel} welcome bonus.`
+        : 'Link your Free Fire IGN and UID to join live tournament lobbies and compete.'
       : 'Sign in with your email, mobile number, or username.';
 
   const submitLabel = loading
@@ -440,7 +546,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     : roleTab === 'staff'
     ? 'Open Staff Console'
     : mode === 'signup'
-    ? `Register & Claim 500 ${brand.currencySymbol}`
+    ? signupBonus > 0
+      ? `Register & Claim ${signupBonus.toLocaleString()} ${brand.currencySymbol}`
+      : 'Create Player Account'
     : 'Enter Arena';
 
   return (
