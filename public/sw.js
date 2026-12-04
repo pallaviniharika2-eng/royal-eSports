@@ -1,12 +1,12 @@
-const CACHE_NAME = 'royal-esports-shell-v1';
+const CACHE_NAME = 'royal-esports-shell-v2';
 const PRECACHE_URLS = [
-  '/',
-  '/manifest.json',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/apple-touch-icon.png',
-  '/favicon.png',
+  './',
+  './manifest.json',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './apple-touch-icon.png',
+  './favicon.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept or cache live API / auth / room vault / wallet requests
-  if (url.pathname.startsWith('/api/')) return;
+  // Never intercept or cache live API / auth requests
+  if (url.pathname.includes('/api/')) return;
 
   // Navigation requests: Network-first with offline fallback to cached shell
   if (request.mode === 'navigate') {
@@ -47,20 +47,20 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => undefined);
+            caches.open(CACHE_NAME).then((cache) => cache.put('./', copy)).catch(() => undefined);
           }
           return response;
         })
-        .catch(() => caches.match('/').then((cached) => cached || Response.error()))
+        .catch(() => caches.match('./').then((cached) => cached || Response.error()))
     );
     return;
   }
 
   // Static assets: Stale-while-revalidate for fast loads & offline reliability
   const isStaticAsset =
-    url.pathname === '/manifest.json' ||
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/src/assets/') ||
+    url.pathname.endsWith('/manifest.json') ||
+    url.pathname.includes('/assets/') ||
+    url.pathname.includes('/src/assets/') ||
     /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(url.pathname);
 
   if (!isStaticAsset) return;

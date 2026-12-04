@@ -96,6 +96,10 @@ export {
   useFirebaseReadiness,
 } from '../services/firebaseService';
 import { normalizeAuthOrCloudError } from '../services/firebaseService';
+import {
+  handleStaticApiRequest,
+  isBackendAvailable,
+} from '../services/staticFirebaseAdapter';
 
 export const ASSETS = {
   emblem: emblemImg,
@@ -739,7 +743,36 @@ export class ApiError extends Error {
   }
 }
 
+async function executeStaticRequest<T>(
+  path: string,
+  token: string | null,
+  options: RequestInit = {}
+): Promise<T> {
+  try {
+    return await handleStaticApiRequest<T>(path, token, options);
+  } catch (err: unknown) {
+    const status =
+      err && typeof err === 'object' && 'status' in err && typeof (err as { status: unknown }).status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    const code =
+      err && typeof err === 'object' && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : undefined;
+    const rawMsg = err instanceof Error ? err.message : String(err || 'Request failed.');
+    const message = normalizeAuthOrCloudError(rawMsg);
+    if (status === 403 && code === 'ACCOUNT_SUSPENDED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('brutalera:suspended', { detail: { message } }));
+    }
+    throw new ApiError(message, status, code);
+  }
+}
+
 async function request<T>(path: string, token: string | null, options: RequestInit = {}): Promise<T> {
+  if (!(await isBackendAvailable())) {
+    return executeStaticRequest<T>(path, token, options);
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> | undefined),
@@ -763,6 +796,11 @@ async function request<T>(path: string, token: string | null, options: RequestIn
       0,
       'NETWORK_ERROR'
     );
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json') && res.status === 404) {
+    return executeStaticRequest<T>(path, token, options);
   }
 
   const data = await res.json().catch(() => ({}));
